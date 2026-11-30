@@ -1,10 +1,9 @@
 import { useQuery } from "@apollo/client";
-import { createContext, FC, useContext, useEffect, useMemo } from "react";
+import { createContext, FC, useContext, useMemo } from "react";
 
 import { FeatureFlagKey, FeatureFlags } from "@/config/FeatureFlags";
 import { GET_FEATURE_FLAGS, GetFeatureFlagsResp } from "@/graphql";
-import { Logger } from "@/utils";
-import { resolveFeatureFlags } from "@/utils/featureFlagUtils";
+import { Logger, resolveFeatureFlags } from "@/utils";
 
 export type FeatureFlagsStatus = "LOADING" | "LOADED" | "ERROR";
 
@@ -63,17 +62,11 @@ type ProviderProps = {
 };
 
 export const FeatureFlagsProvider: FC<ProviderProps> = ({ children }: ProviderProps) => {
-  const { data, error, loading } = useQuery<GetFeatureFlagsResp>(GET_FEATURE_FLAGS, {
+  const { data, loading } = useQuery<GetFeatureFlagsResp>(GET_FEATURE_FLAGS, {
     fetchPolicy: "cache-and-network",
+    onError: (e) =>
+      Logger.error("FeatureFlagsProvider: Unable to fetch feature flags. Using defaults.", e),
   });
-
-  useEffect(() => {
-    if (!error) {
-      return;
-    }
-
-    Logger.error("FeatureFlagsProvider: Unable to fetch feature flags. Using defaults.", error);
-  }, [error]);
 
   const value = useMemo<FeatureFlagsCtxState>(
     () => ({
