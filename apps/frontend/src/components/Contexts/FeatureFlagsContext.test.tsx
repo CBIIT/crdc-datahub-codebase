@@ -1,9 +1,7 @@
 import { MockedProvider, MockedResponse } from "@apollo/client/testing";
-import React, { FC } from "react";
 
-import { FeatureFlagKey } from "@/config/FeatureFlags";
 import { GET_FEATURE_FLAGS, Response as GetFeatureFlagsResp } from "@/graphql/getFeatureFlags";
-import { render, waitFor } from "@/test-utils";
+import { renderHook, waitFor } from "@/test-utils";
 import { Logger } from "@/utils/logger";
 
 import { FeatureFlagsProvider, useFeatureFlag, useFeatureFlags } from "./FeatureFlagsContext";
@@ -46,89 +44,93 @@ const networkErrorMock: MockedResponse<GetFeatureFlagsResp> = {
   error: new Error("Network error"),
 };
 
-const FlagChild: FC<{ flag: FeatureFlagKey }> = ({ flag }) => {
-  const isEnabled = useFeatureFlag(flag);
-
-  return <div data-testid="ctx-flag">{String(isEnabled)}</div>;
-};
-
-type Props = {
-  mocks?: MockedResponse[];
-  children?: React.ReactNode;
-};
-
-const TestChild: FC = () => {
-  const { status, flags } = useFeatureFlags();
-
-  return (
-    <>
-      <div data-testid="ctx-status">{status}</div>
-      <div data-testid="ctx-maintenance-mode">{String(flags.isMaintenanceMode)}</div>
-      <div data-testid="ctx-chatbot">{String(flags.isChatBotEnabled)}</div>
-      <div data-testid="ctx-netrias">{String(flags.isNetriasEnabled)}</div>
-    </>
-  );
-};
-
-const TestParent: FC<Props> = ({ mocks = [], children }: Props) => (
-  <MockedProvider mocks={mocks}>
-    <FeatureFlagsProvider>{children ?? <TestChild />}</FeatureFlagsProvider>
-  </MockedProvider>
-);
-
-describe("useFeatureFlags", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
+describe("FeatureFlagsContext > useFeatureFlags", () => {
   it("should throw an exception when used outside of a FeatureFlagsProvider", () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(() => render(<TestChild />)).toThrow(
-      "useFeatureFlags cannot be used outside of the FeatureFlagsProvider component"
-    );
+    expect(() => {
+      renderHook(() => useFeatureFlags());
+    }).toThrow("useFeatureFlags cannot be used outside of the FeatureFlagsProvider component");
+
+    consoleErrorSpy.mockRestore();
   });
 
   it("should keep every flag off while the flags are loading", () => {
-    const { getByTestId } = render(<TestParent mocks={[allFlagsOnMock]} />);
+    const { result } = renderHook(() => useFeatureFlags(), {
+      wrapper: ({ children }) => (
+        <MockedProvider mocks={[allFlagsOnMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
 
-    expect(getByTestId("ctx-status")).toHaveTextContent("LOADING");
-    expect(getByTestId("ctx-maintenance-mode")).toHaveTextContent("false");
-    expect(getByTestId("ctx-chatbot")).toHaveTextContent("false");
-    expect(getByTestId("ctx-netrias")).toHaveTextContent("false");
+    expect(result.current).toEqual({
+      status: "LOADING",
+      flags: { isMaintenanceMode: false, isChatBotEnabled: false, isNetriasEnabled: false },
+    });
   });
 
   it("should use the flags returned by the API", async () => {
-    const { getByTestId } = render(<TestParent mocks={[allFlagsOnMock]} />);
+    const { result } = renderHook(() => useFeatureFlags(), {
+      wrapper: ({ children }) => (
+        <MockedProvider mocks={[allFlagsOnMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
 
-    await waitFor(() => expect(getByTestId("ctx-status")).toHaveTextContent("LOADED"));
-    expect(getByTestId("ctx-maintenance-mode")).toHaveTextContent("true");
-    expect(getByTestId("ctx-chatbot")).toHaveTextContent("true");
-    expect(getByTestId("ctx-netrias")).toHaveTextContent("true");
+    await waitFor(() => expect(result.current.status).toBe("LOADED"));
+    expect(result.current.flags).toEqual({
+      isMaintenanceMode: true,
+      isChatBotEnabled: true,
+      isNetriasEnabled: true,
+    });
   });
 
   it("should keep every flag off when the request fails", async () => {
-    const { getByTestId } = render(<TestParent mocks={[networkErrorMock]} />);
+    const { result } = renderHook(() => useFeatureFlags(), {
+      wrapper: ({ children }) => (
+        <MockedProvider mocks={[networkErrorMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
 
-    await waitFor(() => expect(getByTestId("ctx-status")).toHaveTextContent("ERROR"));
-    expect(getByTestId("ctx-maintenance-mode")).toHaveTextContent("false");
-    expect(getByTestId("ctx-chatbot")).toHaveTextContent("false");
-    expect(getByTestId("ctx-netrias")).toHaveTextContent("false");
+    await waitFor(() => expect(result.current.status).toBe("ERROR"));
+    expect(result.current.flags).toEqual({
+      isMaintenanceMode: false,
+      isChatBotEnabled: false,
+      isNetriasEnabled: false,
+    });
   });
 
   it("should keep every flag off when the API returns no flags", async () => {
-    const { getByTestId } = render(<TestParent mocks={[noFlagsMock]} />);
+    const { result } = renderHook(() => useFeatureFlags(), {
+      wrapper: ({ children }) => (
+        <MockedProvider mocks={[noFlagsMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
 
-    await waitFor(() => expect(getByTestId("ctx-status")).toHaveTextContent("ERROR"));
-    expect(getByTestId("ctx-maintenance-mode")).toHaveTextContent("false");
-    expect(getByTestId("ctx-chatbot")).toHaveTextContent("false");
-    expect(getByTestId("ctx-netrias")).toHaveTextContent("false");
+    await waitFor(() => expect(result.current.status).toBe("ERROR"));
+    expect(result.current.flags).toEqual({
+      isMaintenanceMode: false,
+      isChatBotEnabled: false,
+      isNetriasEnabled: false,
+    });
   });
 
   it("should log an error when the request fails", async () => {
-    const { getByTestId } = render(<TestParent mocks={[networkErrorMock]} />);
+    const { result } = renderHook(() => useFeatureFlags(), {
+      wrapper: ({ children }) => (
+        <MockedProvider mocks={[networkErrorMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
 
-    await waitFor(() => expect(getByTestId("ctx-status")).toHaveTextContent("ERROR"));
+    await waitFor(() => expect(result.current.status).toBe("ERROR"));
     expect(Logger.error).toHaveBeenCalledWith(
       "FeatureFlagsProvider: Unable to fetch feature flags. Using defaults.",
       expect.any(Error)
@@ -136,14 +138,16 @@ describe("useFeatureFlags", () => {
   });
 });
 
-describe("useFeatureFlag", () => {
+describe("FeatureFlagsContext > useFeatureFlag", () => {
   it("should return the value of the requested flag", async () => {
-    const { getByTestId } = render(
-      <TestParent mocks={[onlyChatBotOnMock]}>
-        <FlagChild flag="isChatBotEnabled" />
-      </TestParent>
-    );
+    const { result } = renderHook(() => useFeatureFlag("isChatBotEnabled"), {
+      wrapper: ({ children }) => (
+        <MockedProvider mocks={[onlyChatBotOnMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
 
-    await waitFor(() => expect(getByTestId("ctx-flag")).toHaveTextContent("true"));
+    await waitFor(() => expect(result.current).toBe(true));
   });
 });
