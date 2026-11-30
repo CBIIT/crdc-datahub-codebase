@@ -6,6 +6,7 @@ const {v4} = require("uuid");
 const {getDataCommonsDisplayNamesForUser} = require("../utility/data-commons-remapper");
 const { isAllStudy } = require("../utility/study-utility");
 const {formatName} = require("../utility/format-name");
+const {FEATURE_FLAGS} = require("../constants/feature-flag-constants");
 class UserInitializationService {
 
     constructor(userCollection, organizationCollection, approvedStudiesCollection, configurationService) {
@@ -37,7 +38,7 @@ class UserInitializationService {
             user.organization = await this._getUserOrganization(orgID);
         }
 
-        const isMaintenanceMode = await this.configurationService.isMaintenanceMode();
+        const isMaintenanceMode = await this.configurationService.isFeatureEnabled(FEATURE_FLAGS.MAINTENANCE_MODE);
         if (isMaintenanceMode && user?.role !== USER.ROLES.ADMIN) {
             console.log(ERROR.MAINTENANCE_MODE, `userID: ${userInfo?._id}`)
             throw new Error(ERROR.MAINTENANCE_MODE);

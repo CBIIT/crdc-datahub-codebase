@@ -1,36 +1,77 @@
-const {verifySession} = require("../verifier/user-info-verifier");
+const { verifySession } = require("../verifier/user-info-verifier");
 const ConfigurationDAO = require("../dao/configuration");
 const PBAC_CONFIG_TYPE = "PBAC";
 const CLI_UPLOADER_VERSION = "CLI_UPLOADER_VERSION";
 const APPLICATION_FORM_VERSIONS = "APPLICATION_FORM_VERSIONS";
-const MAINTENANCE_MODE = "MAINTENANCE_MODE";
-const CHATBOT = "CHATBOT";
 const MODEL_CONTENT = "MODEL_CONTENT";
 const TIER = "TIER";
 const DEFAULT_MODEL_CONTENT_TTL_MINUTES = 60 * 24;
+const FEATURE_FLAGS_CACHE_TTL_MS = 30 * 1000;
 const getOMBConfiguration = require("../dao/omb");
 const ERROR = require("../constants/error-constants");
 const {sanitizeTierName} = require("../utility/string-util");
+const { FEATURE_FLAGS_CONFIG_TYPE, FEATURE_FLAGS, DEFAULT_FEATURE_FLAGS } = require("../constants/feature-flag-constants");
+
+/**
+ * Check stored feature flags and return their states.
+ * 
+ * @param {object} storedFlags The stored feature flag values
+ * @returns {Object<string, boolean>} The state of each feature flag
+ */
+const readFeatureFlags = (storedFlags) => Object.fromEntries(
+    Object.values(FEATURE_FLAGS).map((flag) => [flag, storedFlags?.[flag] === true])
+);
+
 class ConfigurationService {
     constructor() {
         this.configurationDAO = new ConfigurationDAO();
+        this.cachedFeatureFlags = null;
+        this.featureFlagsCachedAt = 0;
     }
     async findByType(type) {
         return await this.configurationDAO.findByType(type) || null;
     }
 
-    async isMaintenanceMode() {
-        const result = await this.configurationDAO.findByType(MAINTENANCE_MODE);
-        return (result) ? (result?.keys?.flag || false) : false;
-    }
-
-    async isChatBotEnabled() {
-        const result = await this.configurationDAO.findByType(CHATBOT);
-        return result?.keys?.enabled === true;
-    }
-
     async findManyByType(type) {
-         return await this.configurationDAO.findManyByType(type) || [];
+        return await this.configurationDAO.findManyByType(type) || [];
+    }
+
+    /**
+    * Whether a single feature flag is on.
+    * 
+    * @param {string} flag The flag name
+    * @returns {Promise<boolean>} Whether the flag is enabled
+    */
+    async isFeatureEnabled(flag) {
+        const featureFlags = await this.getFeatureFlags();
+        return featureFlags[flag] === true;
+    }
+
+    /**
+     * Retrieves the state of every feature flag.
+     * A successful read is cached for a short time.
+     *
+     * @returns {Promise<Object<string, boolean>>} Every feature flag and whether it is on
+     */
+    async getFeatureFlags() {
+        if (this.cachedFeatureFlags && Date.now() - this.featureFlagsCachedAt < FEATURE_FLAGS_CACHE_TTL_MS) {
+            return this.cachedFeatureFlags;
+        }
+
+        try {
+            const config = await this.configurationDAO.findByType(FEATURE_FLAGS_CONFIG_TYPE);
+            if (!config) {
+                console.error("The FEATURE_FLAGS configuration record was not found. Treating every flag as off.");
+                return DEFAULT_FEATURE_FLAGS;
+            }
+
+            this.cachedFeatureFlags = Object.freeze(readFeatureFlags(config.keys));
+            this.featureFlagsCachedAt = Date.now();
+            return this.cachedFeatureFlags;
+        } catch (error) {
+            console.error("Unable to retrieve feature flags. Treating every flag as off.", error);
+            return DEFAULT_FEATURE_FLAGS;
+        }
     }
 
     /**
@@ -38,7 +79,7 @@ class ConfigurationService {
      * @param {*} params 
      * @param {*} context 
      */
-    async getPBACDefaults(params, context){
+    async getPBACDefaults(params, context) {
         verifySession(context)
             .verifyInitialized();
 
@@ -52,9 +93,9 @@ class ConfigurationService {
      * @param {Array} roles
      * @returns {Object} PBAC defaults
      */
-    async getPBACByRoles(roles){
-       let result = await this.configurationDAO.findByType(PBAC_CONFIG_TYPE);
-        if (!result || !result?.Defaults || result?.Defaults.length === 0){
+    async getPBACByRoles(roles) {
+        let result = await this.configurationDAO.findByType(PBAC_CONFIG_TYPE);
+        if (!result || !result?.Defaults || result?.Defaults.length === 0) {
             return null;
         }
         let pbacArray = result.Defaults.map(role => {
@@ -66,10 +107,10 @@ class ConfigurationService {
                 const id = n.id ?? n._id;
                 return { ...n, id, _id: id };
             });
-            return {...role, permissions: permissions, notifications: notifications}
+            return { ...role, permissions: permissions, notifications: notifications }
         });
-        result = {Defaults:pbacArray};
-        return (roles.includes("All"))? result.Defaults : result.Defaults.filter((item)=> roles.includes(item.role));
+        result = { Defaults: pbacArray };
+        return (roles.includes("All")) ? result.Defaults : result.Defaults.filter((item) => roles.includes(item.role));
     }
 
     /**
@@ -113,7 +154,7 @@ class ConfigurationService {
         if (!applicationFormVersion) {
             throw new Error(ERROR.APPLICATION_FORM_VERSIONS_NOT_FOUND);
         }
-        return {...applicationFormVersion, _id: applicationFormVersion.id}
+        return { ...applicationFormVersion, _id: applicationFormVersion.id }
     }
 
     /**
@@ -229,7 +270,7 @@ class UserAccessControl {
         return {
             disabled: accessControl._getDisabled(),
             permitted: accessControl._getPermitted(),
-            getInherited: (permissions)=> {
+            getInherited: (permissions) => {
                 return accessControl._getInherited(permissions);
             }
         }
@@ -257,5 +298,6 @@ class UserAccessControl {
 
 
 module.exports = {
-    ConfigurationService
+    ConfigurationService,
+    FEATURE_FLAGS_CACHE_TTL_MS
 };

@@ -1,6 +1,7 @@
 const ERROR = require("../../constants/error-constants");
 const { USER } = require("../../crdc-datahub-database-drivers/constants/user-constants");
 const UserInitializationService = require("../../services/user-initialization-service");
+const { FEATURE_FLAGS } = require("../../constants/feature-flag-constants");
 
 describe("UserInitializationService.getMyUser", () => {
   let userInitializationService;
@@ -70,7 +71,7 @@ describe("UserInitializationService.getMyUser", () => {
     };
 
     mockConfigurationService = {
-      isMaintenanceMode: jest.fn().mockResolvedValue(false),
+      isFeatureEnabled: jest.fn().mockResolvedValue(false),
       getAccessControl: jest.fn().mockResolvedValue({
         permissions: {
           permitted: ["permission1", "permission2"],
@@ -255,14 +256,16 @@ describe("UserInitializationService.getMyUser", () => {
         organization: {}, // No organization to avoid lookup
       };
       mockUserCollection.aggregate.mockResolvedValue([adminUser]);
-      mockConfigurationService.isMaintenanceMode.mockResolvedValue(true);
+      mockConfigurationService.isFeatureEnabled.mockResolvedValue(true);
 
       // Execute
       const result = await userInitializationService.getMyUser(params, context);
 
       // Verify
       expect(result).toBeDefined();
-      expect(mockConfigurationService.isMaintenanceMode).toHaveBeenCalled();
+      expect(mockConfigurationService.isFeatureEnabled).toHaveBeenCalledWith(
+        FEATURE_FLAGS.MAINTENANCE_MODE
+      );
     });
   });
 
@@ -386,7 +389,7 @@ describe("UserInitializationService.getMyUser", () => {
     it("should throw error when non-admin user tries to access during maintenance mode", async () => {
       // Setup
       mockUserCollection.aggregate.mockResolvedValue([mockExistingUser]);
-      mockConfigurationService.isMaintenanceMode.mockResolvedValue(true);
+      mockConfigurationService.isFeatureEnabled.mockResolvedValue(true);
 
       // Execute & Verify
       await expect(userInitializationService.getMyUser(params, context)).rejects.toThrow(
