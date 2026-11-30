@@ -6,6 +6,7 @@ const APPLICATION_FORM_VERSIONS = "APPLICATION_FORM_VERSIONS";
 const MODEL_CONTENT = "MODEL_CONTENT";
 const TIER = "TIER";
 const DEFAULT_MODEL_CONTENT_TTL_MINUTES = 60 * 24;
+const FEATURE_FLAGS_CACHE_TTL_MS = 30 * 1000;
 const getOMBConfiguration = require("../dao/omb");
 const ERROR = require("../constants/error-constants");
 const {sanitizeTierName} = require("../utility/string-util");
@@ -24,6 +25,8 @@ const readFeatureFlags = (storedFlags) => Object.fromEntries(
 class ConfigurationService {
     constructor() {
         this.configurationDAO = new ConfigurationDAO();
+        this.cachedFeatureFlags = null;
+        this.featureFlagsCachedAt = 0;
     }
     async findByType(type) {
         return await this.configurationDAO.findByType(type) || null;
@@ -46,18 +49,25 @@ class ConfigurationService {
 
     /**
      * Retrieves the state of every feature flag.
+     * A successful read is cached for a short time.
      *
      * @returns {Promise<Object<string, boolean>>} Every feature flag and whether it is on
      */
     async getFeatureFlags() {
+        if (this.cachedFeatureFlags && Date.now() - this.featureFlagsCachedAt < FEATURE_FLAGS_CACHE_TTL_MS) {
+            return this.cachedFeatureFlags;
+        }
+
         try {
             const config = await this.configurationDAO.findByType(FEATURE_FLAGS_CONFIG_TYPE);
             if (!config) {
                 console.error("The FEATURE_FLAGS configuration record was not found. Treating every flag as off.");
                 return DEFAULT_FEATURE_FLAGS;
             }
-            
-            return readFeatureFlags(config.keys);
+
+            this.cachedFeatureFlags = Object.freeze(readFeatureFlags(config.keys));
+            this.featureFlagsCachedAt = Date.now();
+            return this.cachedFeatureFlags;
         } catch (error) {
             console.error("Unable to retrieve feature flags. Treating every flag as off.", error);
             return DEFAULT_FEATURE_FLAGS;
@@ -288,5 +298,6 @@ class UserAccessControl {
 
 
 module.exports = {
-    ConfigurationService
+    ConfigurationService,
+    FEATURE_FLAGS_CACHE_TTL_MS
 };

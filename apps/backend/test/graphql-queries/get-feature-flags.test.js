@@ -1,21 +1,26 @@
 const fs = require("fs");
 const path = require("path");
-const { ConfigurationService } = require("../../services/configurationService");
+const {
+  ConfigurationService,
+  FEATURE_FLAGS_CACHE_TTL_MS,
+} = require("../../services/configurationService");
 
 const typeDefs = fs.readFileSync(
   path.join(__dirname, "../../resources/graphql/crdc-datahub.graphql"),
   "utf8",
 );
 
-const configurationService = new ConfigurationService();
-const findByType = jest.spyOn(
-  configurationService.configurationDAO,
-  "findByType",
-);
-
 describe("getFeatureFlags API test", () => {
+  let configurationService;
+  let findByType;
+
+  beforeEach(() => {
+    configurationService = new ConfigurationService();
+    findByType = jest.spyOn(configurationService.configurationDAO, "findByType");
+  });
+
   afterEach(() => {
-    jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   test("returns the flags stored in the database", async () => {
@@ -85,5 +90,52 @@ describe("getFeatureFlags API test", () => {
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });
-});
 
+  describe("caching", () => {
+    const storedFlags = (isMaintenanceMode) => ({
+      type: "FEATURE_FLAGS",
+      keys: { isMaintenanceMode },
+    });
+    let now;
+
+    beforeEach(() => {
+      now = 1_000_000;
+      jest.spyOn(Date, "now").mockImplementation(() => now);
+      jest.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    test("reuses the stored flags until the cache expires", async () => {
+      findByType.mockResolvedValue(storedFlags(false));
+      await configurationService.getFeatureFlags();
+
+      findByType.mockResolvedValue(storedFlags(true));
+      now += FEATURE_FLAGS_CACHE_TTL_MS - 1;
+
+      expect(await configurationService.isFeatureEnabled("isMaintenanceMode")).toBe(false);
+      expect(findByType).toHaveBeenCalledTimes(1);
+    });
+
+    test("reads the flags again once the cache expires", async () => {
+      findByType.mockResolvedValue(storedFlags(false));
+      await configurationService.getFeatureFlags();
+
+      findByType.mockResolvedValue(storedFlags(true));
+      now += FEATURE_FLAGS_CACHE_TTL_MS;
+
+      expect(await configurationService.isFeatureEnabled("isMaintenanceMode")).toBe(true);
+      expect(findByType).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([
+      ["the record is missing", () => findByType.mockResolvedValueOnce(null)],
+      ["the database cannot be read", () => findByType.mockRejectedValueOnce(new Error("DB unavailable"))],
+    ])("does not cache the fallback when %s", async (_name, failRead) => {
+      failRead();
+      await configurationService.getFeatureFlags();
+
+      findByType.mockResolvedValue(storedFlags(true));
+
+      expect(await configurationService.isFeatureEnabled("isMaintenanceMode")).toBe(true);
+    });
+  });
+});
