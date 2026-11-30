@@ -1,0 +1,31 @@
+const FEATURE_FLAGS_CONFIG_TYPE = "FEATURE_FLAGS";
+
+/**
+ * The feature flags used to toggle features.
+ *
+ * @example await configurationService.isFeatureEnabled(FEATURE_FLAGS.MAINTENANCE_MODE);
+ */
+const FEATURE_FLAGS = Object.freeze({
+  // Permanent
+  MAINTENANCE_MODE: "isMaintenanceMode",
+  CHATBOT: "isChatBotEnabled",
+
+  // Release
+  NETRIAS: "isNetriasEnabled",
+});
+
+/**
+ * Every feature flag turned off.
+ *
+ * @type {Readonly<Object<string, boolean>>}
+ */
+const DEFAULT_FEATURE_FLAGS = Object.freeze(
+  Object.fromEntries(Object.values(FEATURE_FLAGS).map((flag) => [flag, false])),
+);
+
+module.exports = Object.freeze({
+  FEATURE_FLAGS_CONFIG_TYPE,
+  FEATURE_FLAGS,
+  DEFAULT_FEATURE_FLAGS,
+});
+
