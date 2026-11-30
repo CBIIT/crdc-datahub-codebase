@@ -325,6 +325,12 @@ type ApplicationFormVersion{
     new: String
 }
 
+type FeatureFlags {
+    isMaintenanceMode: Boolean!
+    isChatBotEnabled: Boolean!
+    isNetriasEnabled: Boolean!
+}
+
 type Validation {
     _id: ID
     submissionID: String
@@ -1084,7 +1090,7 @@ type Query {
 
     getApplicationFormVersion: ApplicationFormVersion
     retrieveCLIUploaderVersion: String @public
-    isMaintenanceMode: Boolean @public
+    getFeatureFlags: FeatureFlags! @public
     getTooltips(keys: [String!]): [TooltipResult!]!
     userIsPrimaryContact(userID: ID!): Boolean
     listReleasedStudies(
@@ -1119,8 +1125,6 @@ type Query {
         model: String!, # GC, CTDC, ICDC, PSDC
         version: String!
     ) : [propertyPVs] @public
-
-    isChatBotEnabled: Boolean @public
 }
 type Mutation {
     "User initiated operations"
