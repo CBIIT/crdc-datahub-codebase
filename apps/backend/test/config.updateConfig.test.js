@@ -1,3 +1,5 @@
+process.env.DOCDB_TLS = "false";
+
 const ConfigurationDAO = require("../dao/configuration");
 const config = require("../config");
 
