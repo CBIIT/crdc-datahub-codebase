@@ -6,6 +6,7 @@
  *
  * Migration files:
  * - initialize-model-content-config.js: Initialize MODEL_CONTENT configuration
+ * - initialize-feature-flags-config.js: Initialize FEATURE_FLAGS configuration
  * - ensure-indexes-migration.js: Ensure DocumentDB indexes (recurring)
  * - sync-pbac-defaults-migration.js: Sync PBAC defaults from JSON (recurring)
  * - backfill-submission-submission-request-id.js: Backfill Submission.submissionRequestID (recurring)
@@ -20,6 +21,7 @@ const { executeEnsureIndexes } = require('./ensure-indexes-migration');
 const { executeSyncPbacDefaults } = require('./sync-pbac-defaults-migration');
 const { executeBackfillSubmissionRequestID } = require('./backfill-submission-submission-request-id');
 const { executeInitializeModelContentConfig } = require('./initialize-model-content-config');
+const { executeInitializeFeatureFlagsConfig } = require('./initialize-feature-flags-config');
 
 async function orchestrateMigration() {
     console.log('🚀 Starting 3.7.2 migrations execution...');
@@ -38,6 +40,11 @@ async function orchestrateMigration() {
                 name: 'Initialize MODEL_CONTENT configuration',
                 file: 'initialize-model-content-config.js',
                 execute: () => executeInitializeModelContentConfig(db)
+            },
+            {
+                name: 'Initialize FEATURE_FLAGS configuration',
+                file: 'initialize-feature-flags-config.js',
+                execute: () => executeInitializeFeatureFlagsConfig(db)
             },
             {
                 name: 'Ensure DocumentDB indexes (recurring)',
