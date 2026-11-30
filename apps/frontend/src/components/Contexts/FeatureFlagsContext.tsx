@@ -62,19 +62,22 @@ type ProviderProps = {
 };
 
 export const FeatureFlagsProvider: FC<ProviderProps> = ({ children }: ProviderProps) => {
-  const { data, loading } = useQuery<GetFeatureFlagsResp>(GET_FEATURE_FLAGS, {
+  const { data, loading, error } = useQuery<GetFeatureFlagsResp>(GET_FEATURE_FLAGS, {
     fetchPolicy: "cache-and-network",
     onError: (e) =>
       Logger.error("FeatureFlagsProvider: Unable to fetch feature flags. Using defaults.", e),
   });
 
-  const value = useMemo<FeatureFlagsCtxState>(
-    () => ({
+  const value = useMemo<FeatureFlagsCtxState>(() => {
+    if (error) {
+      return { status: "ERROR", flags: resolveFeatureFlags(null) };
+    }
+
+    return {
       status: getStatus(loading, !!data?.getFeatureFlags),
       flags: resolveFeatureFlags(data?.getFeatureFlags),
-    }),
-    [data, loading]
-  );
+    };
+  }, [data, loading, error]);
 
   return <FeatureFlagsContext.Provider value={value}>{children}</FeatureFlagsContext.Provider>;
 };

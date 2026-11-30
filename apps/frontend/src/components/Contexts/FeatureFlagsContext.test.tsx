@@ -1,3 +1,4 @@
+import { InMemoryCache } from "@apollo/client";
 import { MockedProvider, MockedResponse } from "@apollo/client/testing";
 
 import { GET_FEATURE_FLAGS, Response as GetFeatureFlagsResp } from "@/graphql/getFeatureFlags";
@@ -91,6 +92,35 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
     const { result } = renderHook(() => useFeatureFlags(), {
       wrapper: ({ children }) => (
         <MockedProvider mocks={[networkErrorMock]}>
+          <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        </MockedProvider>
+      ),
+    });
+
+    await waitFor(() => expect(result.current.status).toBe("ERROR"));
+    expect(result.current.flags).toEqual({
+      isMaintenanceMode: false,
+      isChatBotEnabled: false,
+      isNetriasEnabled: false,
+    });
+  });
+
+  it("should turn every flag off when the request fails after flags were cached", async () => {
+    const cache = new InMemoryCache({ addTypename: false });
+    cache.writeQuery({
+      query: GET_FEATURE_FLAGS,
+      data: {
+        getFeatureFlags: {
+          isMaintenanceMode: true,
+          isChatBotEnabled: true,
+          isNetriasEnabled: true,
+        },
+      },
+    });
+
+    const { result } = renderHook(() => useFeatureFlags(), {
+      wrapper: ({ children }) => (
+        <MockedProvider cache={cache} mocks={[networkErrorMock]} addTypename={false}>
           <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
         </MockedProvider>
       ),
