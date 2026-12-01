@@ -1,26 +1,38 @@
 import { useLazyQuery } from "@apollo/client";
-import { Alert, Container, Stack, styled, TableCell, TableHead, Box } from "@mui/material";
+import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import {
+  Alert,
+  Box,
+  Button,
+  ButtonProps,
+  Container,
+  Stack,
+  styled,
+  TableCell,
+  TableHead,
+} from "@mui/material";
 import { isEqual } from "lodash";
 import { useSnackbar } from "notistack";
 import React, { FC, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
+import bannerSvg from "@/assets/banner/submission_banner.png";
+import { useFeatureFlag } from "@/components/Contexts/FeatureFlagsContext";
+import CreateDataSubmissionDialog from "@/components/DataSubmissions/CreateDataSubmissionDialog";
 import DataSubmissionListExport from "@/components/ExportSubmissionsButton";
+import PageBanner from "@/components/PageBanner";
 import SRFLink from "@/components/SRFLink";
 import { InternalRoles } from "@/config/AuthRoles";
 
-import bannerSvg from "../../assets/banner/submission_banner.png";
 import BellIcon from "../../assets/icons/bell_icon.svg?react";
 import { useAuthContext, Status as AuthStatus } from "../../components/Contexts/AuthContext";
 import CopyTextButton from "../../components/CopyTextButton";
-import CreateDataSubmissionDialog from "../../components/DataSubmissions/CreateDataSubmissionDialog";
 import DataSubmissionListFilters, {
   defaultValues,
   FilterForm,
 } from "../../components/DataSubmissions/DataSubmissionListFilters";
 import NavigatorLink from "../../components/DataSubmissions/NavigatorLink";
 import GenericTable, { Column } from "../../components/GenericTable";
-import PageBanner from "../../components/PageBanner";
 import StyledTooltip from "../../components/StyledFormComponents/StyledTooltip";
 import TruncatedText from "../../components/TruncatedText";
 import { LIST_SUBMISSIONS, ListSubmissionsInput, ListSubmissionsResp } from "../../graphql";
@@ -30,8 +42,62 @@ import { FormatDate, formatFullStudyName, Logger } from "../../utils";
 
 type T = ListSubmissionsResp["listSubmissions"]["submissions"][number];
 
-const StyledBannerBody = styled(Stack)({
+const StyledBannerWrapper = styled(Box, {
+  shouldForwardProp: (prop) => prop !== "netriasEnabled",
+})<{ netriasEnabled: boolean }>(({ netriasEnabled }) => ({
+  ...(netriasEnabled && {
+    "& > div": { height: "auto", minHeight: "296px" },
+    "& > div > .MuiContainer-root": {
+      height: "auto",
+      paddingBottom: "calc(50px + 62px)",
+    },
+    "& h2": { height: "auto", minHeight: "59px" },
+  }),
+}));
+
+const StyledBannerBody = styled(Stack, {
+  shouldForwardProp: (prop) => prop !== "netriasEnabled",
+})<{ netriasEnabled: boolean }>(({ netriasEnabled }) => ({
   marginTop: "-20px",
+  ...(netriasEnabled && {
+    "@media (max-width: 1235px)": { marginTop: "40px" },
+  }),
+}));
+
+const StyledNetriasButton = styled(Button)<ButtonProps<"a">>({
+  position: "relative",
+  bottom: "30px",
+  right: "50px",
+  marginRight: "25px",
+  width: "238px",
+  minHeight: "51px",
+  padding: "14px 20px",
+  borderRadius: "8px",
+  backgroundColor: "#4D7C8F",
+  color: "#fff",
+  fontSize: "16px",
+  fontWeight: 700,
+  lineHeight: "20px",
+  textTransform: "none",
+  "&:hover": {
+    backgroundColor: "#3D6474",
+  },
+});
+
+const StyledNetriasIcon = styled(OpenInNewIcon)({
+  verticalAlign: "middle",
+  marginLeft: "4px",
+});
+
+const StyledNetriasDescription = styled("p")({
+  width: "497px",
+  maxWidth: "calc(100% - 75px)",
+  margin: "-12px 75px 0 0",
+  color: "#453E3E",
+  fontSize: "16px",
+  fontWeight: 400,
+  lineHeight: "22px",
+  textAlign: "left",
 });
 
 const StyledContainer = styled(Container)({
@@ -412,6 +478,7 @@ const ListingView: FC = (): JSX.Element => {
   const { state } = useLocation();
   const { status: authStatus, user } = useAuthContext();
   const { enqueueSnackbar } = useSnackbar();
+  const isNetriasEnabled = useFeatureFlag("isNetriasEnabled");
 
   const isInternalUser = useMemo<boolean>(
     () => authStatus === AuthStatus.LOADED && InternalRoles.includes(user?.role),
@@ -574,17 +641,49 @@ const ListingView: FC = (): JSX.Element => {
 
   return (
     <>
-      <PageBanner
-        title="Data Submissions"
-        subTitle="Below is a list of data submissions that are associated with your account. Please click on any of the data submissions to review or continue work."
-        padding="57px 0 0 25px"
-        body={
-          <StyledBannerBody direction="row" alignItems="center" justifyContent="flex-end">
-            <CreateDataSubmissionDialog onCreate={handleOnCreateSubmission} />
-          </StyledBannerBody>
-        }
-        bannerSrc={bannerSvg}
-      />
+      <StyledBannerWrapper netriasEnabled={isNetriasEnabled}>
+        <PageBanner
+          title="Data Submissions"
+          subTitle="Below is a list of data submissions that are associated with your account. Please click on any of the data submissions to review or continue work."
+          padding="57px 0 0 25px"
+          body={
+            <StyledBannerBody alignItems="flex-end" netriasEnabled={isNetriasEnabled}>
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="flex-end"
+                flexWrap="wrap"
+                rowGap="12px"
+              >
+                <CreateDataSubmissionDialog onCreate={handleOnCreateSubmission} />
+                {isNetriasEnabled && (
+                  <StyledNetriasButton
+                    href="https://google.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    variant="contained"
+                    color="inherit"
+                    disableElevation
+                  >
+                    <span>
+                      Pre-Submission Check
+                      <StyledNetriasIcon fontSize="inherit" />
+                    </span>
+                  </StyledNetriasButton>
+                )}
+              </Stack>
+              {isNetriasEnabled && (
+                <StyledNetriasDescription>
+                  The Pre-submission check is an optional activity to check whether your data meets
+                  CRDC data standards and uses the required controlled vocabulary, prior to starting
+                  the submission.
+                </StyledNetriasDescription>
+              )}
+            </StyledBannerBody>
+          }
+          bannerSrc={bannerSvg}
+        />
+      </StyledBannerWrapper>
       <StyledContainer maxWidth="xl">
         {(state?.error || error) && (
           <Alert sx={{ mb: 3, p: 2 }} severity="error">
