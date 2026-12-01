@@ -1,5 +1,8 @@
+import { FEATURE_FLAG_KEYS, FeatureFlagKey, FeatureFlags } from "@/config/FeatureFlags";
+
 import env from "../env";
 
+import { isRecord } from "./jsonUtils";
 import { Logger } from "./logger";
 
 /**
@@ -75,4 +78,21 @@ export const getCRDCBaseUrl = (): string => {
   }
 
   return "https://datacommons.cancer.gov/";
+};
+
+/**
+ * Builds the complete set of feature flags.
+ *
+ * @param {unknown} rawFlags The raw flags returned by the API
+ * @returns {FeatureFlags} A frozen object containing every feature flag
+ */
+export const resolveFeatureFlags = (rawFlags?: unknown): FeatureFlags => {
+  const flags = isRecord(rawFlags) ? rawFlags : {};
+
+  const entries = FEATURE_FLAG_KEYS.map((key): [FeatureFlagKey, boolean] => [
+    key,
+    flags[key] === true,
+  ]);
+
+  return Object.freeze(Object.fromEntries(entries)) as FeatureFlags;
 };

@@ -465,8 +465,7 @@ dbConnector
       getApplicationFormVersion:
         configurationService.getApplicationFormVersion.bind(configurationService),
       userIsPrimaryContact: userService.isUserPrimaryContact.bind(userService),
-      isMaintenanceMode: configurationService.isMaintenanceMode.bind(configurationService),
-      isChatBotEnabled: configurationService.isChatBotEnabled.bind(configurationService),
+      getFeatureFlags: configurationService.getFeatureFlags.bind(configurationService),
       getTooltips: tooltipService.getTooltips.bind(tooltipService),
       getSubmissionAttributes: submissionService.getSubmissionAttributes.bind(submissionService),
       listReleasedStudies: releaseService.listReleasedStudies.bind(releaseService),
