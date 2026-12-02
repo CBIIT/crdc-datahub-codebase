@@ -3,6 +3,7 @@ import { Box, Button, ButtonProps, styled } from "@mui/material";
 import { FC, ReactElement, useMemo } from "react";
 
 import StarIconSvg from "@/assets/icons/star.svg?react";
+import { useNetriasUrl } from "@/components/Contexts/NetriasUrlContext";
 import FeatureGate from "@/components/FeatureGate";
 
 import FlowWrapper from "./FlowWrapper";
@@ -36,10 +37,13 @@ const StyledActionButton = styled(Button)<ButtonProps<"a">>({
  * @returns {ReactElement} The Netrias component.
  */
 const NetriasStep: FC = (): ReactElement => {
+  const netriasUrl = useNetriasUrl();
+
   const Actions: ReactElement = useMemo(
     () => (
       <StyledActionButton
-        href="https://google.com"
+        href={netriasUrl}
+        disabled={!netriasUrl}
         target="_blank"
         rel="noopener noreferrer"
         variant="contained"
@@ -55,7 +59,7 @@ const NetriasStep: FC = (): ReactElement => {
         </span>
       </StyledActionButton>
     ),
-    []
+    [netriasUrl]
   );
 
   return (

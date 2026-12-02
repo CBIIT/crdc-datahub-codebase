@@ -18,6 +18,7 @@ import { Link, useLocation } from "react-router-dom";
 
 import bannerSvg from "@/assets/banner/submission_banner.png";
 import { useFeatureFlag } from "@/components/Contexts/FeatureFlagsContext";
+import { useNetriasUrl } from "@/components/Contexts/NetriasUrlContext";
 import CreateDataSubmissionDialog from "@/components/DataSubmissions/CreateDataSubmissionDialog";
 import DataSubmissionListExport from "@/components/ExportSubmissionsButton";
 import PageBanner from "@/components/PageBanner";
@@ -479,6 +480,7 @@ const ListingView: FC = (): JSX.Element => {
   const { status: authStatus, user } = useAuthContext();
   const { enqueueSnackbar } = useSnackbar();
   const isNetriasEnabled = useFeatureFlag("isNetriasEnabled");
+  const netriasUrl = useNetriasUrl();
 
   const isInternalUser = useMemo<boolean>(
     () => authStatus === AuthStatus.LOADED && InternalRoles.includes(user?.role),
@@ -658,7 +660,8 @@ const ListingView: FC = (): JSX.Element => {
                 <CreateDataSubmissionDialog onCreate={handleOnCreateSubmission} />
                 {isNetriasEnabled && (
                   <StyledNetriasButton
-                    href="https://google.com"
+                    href={netriasUrl}
+                    disabled={!netriasUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     variant="contained"

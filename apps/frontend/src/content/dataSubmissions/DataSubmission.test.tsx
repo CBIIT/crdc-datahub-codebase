@@ -13,6 +13,7 @@ import {
   FeatureFlagsContext,
   FeatureFlagsCtxState,
 } from "@/components/Contexts/FeatureFlagsContext";
+import { NetriasUrlProvider } from "@/components/Contexts/NetriasUrlContext";
 import {
   Context as SearchParamsContext,
   LastSearchParams,
@@ -203,13 +204,15 @@ const MockParent = ({
     <TestRouter>
       <MockedProvider mocks={mocks} addTypename={false}>
         <FeatureFlagsContext.Provider value={featureFlagsCtxValue}>
-          <AuthContext.Provider value={authCtxValue}>
-            <SearchParamsContext.Provider value={searchParamsCtxValue}>
-              <SubmissionContext.Provider value={submissionCtxValue}>
-                {children}
-              </SubmissionContext.Provider>
-            </SearchParamsContext.Provider>
-          </AuthContext.Provider>
+          <NetriasUrlProvider>
+            <AuthContext.Provider value={authCtxValue}>
+              <SearchParamsContext.Provider value={searchParamsCtxValue}>
+                <SubmissionContext.Provider value={submissionCtxValue}>
+                  {children}
+                </SubmissionContext.Provider>
+              </SearchParamsContext.Provider>
+            </AuthContext.Provider>
+          </NetriasUrlProvider>
         </FeatureFlagsContext.Provider>
       </MockedProvider>
     </TestRouter>

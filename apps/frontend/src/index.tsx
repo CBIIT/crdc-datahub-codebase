@@ -8,6 +8,7 @@ import { AnalyticsProvider } from "./components/Contexts/AnalyticsContext";
 import { AuthProvider } from "./components/Contexts/AuthContext";
 import { DataModelsProvider } from "./components/Contexts/DataModelsContext";
 import { FeatureFlagsProvider } from "./components/Contexts/FeatureFlagsContext";
+import { NetriasUrlProvider } from "./components/Contexts/NetriasUrlContext";
 import env from "./env";
 
 if (env.VITE_DEV_TIER === "dev" || env.VITE_DEV_TIER === "dev2") {
@@ -20,13 +21,15 @@ root.render(
   <React.StrictMode>
     <ApolloProvider client={client}>
       <FeatureFlagsProvider>
-        <AuthProvider>
-          <AnalyticsProvider GA_MEASUREMENT_ID={env.VITE_GA_TRACKING_ID}>
-            <DataModelsProvider>
-              <App />
-            </DataModelsProvider>
-          </AnalyticsProvider>
-        </AuthProvider>
+        <NetriasUrlProvider>
+          <AuthProvider>
+            <AnalyticsProvider GA_MEASUREMENT_ID={env.VITE_GA_TRACKING_ID}>
+              <DataModelsProvider>
+                <App />
+              </DataModelsProvider>
+            </AnalyticsProvider>
+          </AuthProvider>
+        </NetriasUrlProvider>
       </FeatureFlagsProvider>
     </ApolloProvider>
   </React.StrictMode>
