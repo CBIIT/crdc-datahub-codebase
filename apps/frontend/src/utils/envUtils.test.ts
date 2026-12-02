@@ -1,3 +1,5 @@
+import { DEFAULT_FEATURE_FLAGS } from "@/config/FeatureFlags";
+
 import * as utils from "./envUtils";
 
 describe("parseReleaseVersion cases", () => {
@@ -246,33 +248,21 @@ describe("getCRDCBaseUrl cases", () => {
 
 describe("resolveFeatureFlags cases", () => {
   it("should use the flags provided", () => {
-    const flags = utils.resolveFeatureFlags({
-      isMaintenanceMode: true,
-      isChatBotEnabled: true,
-      isNetriasEnabled: false,
-    });
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true, isChatBotEnabled: false });
 
-    expect(flags).toMatchObject({
-      isMaintenanceMode: true,
-      isChatBotEnabled: true,
-      isNetriasEnabled: false,
-    });
+    expect(flags).toMatchObject({ isMaintenanceMode: true, isChatBotEnabled: false });
   });
 
   it("should turn off a flag omitted from the input", () => {
-    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true, isChatBotEnabled: true });
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true });
 
-    expect(flags).toMatchObject({ isNetriasEnabled: false });
+    expect(flags).toMatchObject({ isChatBotEnabled: false });
   });
 
   it.each<unknown>(["true", 1, null])("should turn off a flag that is %j", (value) => {
-    const flags = utils.resolveFeatureFlags({
-      isMaintenanceMode: true,
-      isChatBotEnabled: true,
-      isNetriasEnabled: value,
-    });
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true, isChatBotEnabled: value });
 
-    expect(flags).toMatchObject({ isNetriasEnabled: false });
+    expect(flags).toMatchObject({ isChatBotEnabled: false });
   });
 
   it.each<unknown>([null, undefined])(
@@ -280,35 +270,18 @@ describe("resolveFeatureFlags cases", () => {
     (input) => {
       const flags = utils.resolveFeatureFlags(input);
 
-      expect(flags).toEqual({
-        isMaintenanceMode: false,
-        isChatBotEnabled: false,
-        isNetriasEnabled: false,
-      });
+      expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
     }
   );
 
   it("should ignore flags not registered in the feature flags config", () => {
-    const flags = utils.resolveFeatureFlags({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-      isRetiredFlag: true,
-    });
+    const flags = utils.resolveFeatureFlags({ ...DEFAULT_FEATURE_FLAGS, isRetiredFlag: true });
 
-    expect(flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
   });
 
   it("should return a frozen object", () => {
-    const flags = utils.resolveFeatureFlags({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: false, isChatBotEnabled: false });
 
     expect(Object.isFrozen(flags)).toBe(true);
   });
