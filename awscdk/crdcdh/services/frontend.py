@@ -67,7 +67,7 @@ class frontendService:
             "REACT_APP_UPLOADER_CLI_MAC_X64":"https://github.com/CBIIT/crdc-datahub-cli-uploader/releases/download/{}/crdc-datahub-cli-uploader-mac-x64.zip".format(config['main']['upload_cli_version']),
             "REACT_APP_UPLOADER_CLI_MAC_ARM":"https://github.com/CBIIT/crdc-datahub-cli-uploader/releases/download/{}/crdc-datahub-cli-uploader-mac-arm.zip".format(config['main']['upload_cli_version']),
             "REACT_APP_UPLOADER_CLI_VERSION":config['main']['upload_cli_version'],
-            "HIDDEN_MODELS":config['main']['hidden_models'],
+            #"HIDDEN_MODELS":config['main']['hidden_models'],
             "DEV_TIER":config['main']['env'],
             "REACT_APP_GA_TRACKING_ID":config['main']['react_app_ga_tracking_id'],
             "VITE_CHATBOT_API_BASE_URL":f"{self.app_url}/api/chat",
