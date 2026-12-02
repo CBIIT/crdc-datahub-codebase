@@ -52,7 +52,7 @@ describe("Basic Functionality", () => {
 describe("Implementation Requirements", () => {
   it("should only check the flag it is given", () => {
     const { queryByText } = render(
-      <TestParent flags={{ isChatBotEnabled: false, isNetriasEnabled: true }}>
+      <TestParent flags={{ isChatBotEnabled: false, isMaintenanceMode: true }}>
         <FeatureGate flag="isChatBotEnabled">
           <p>ChatBot</p>
         </FeatureGate>

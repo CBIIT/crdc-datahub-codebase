@@ -1,14 +1,8 @@
-const fs = require("fs");
-const path = require("path");
+const { DEFAULT_FEATURE_FLAGS } = require("../../constants/feature-flag-constants");
 const {
   ConfigurationService,
   FEATURE_FLAGS_CACHE_TTL_MS,
 } = require("../../services/configurationService");
-
-const typeDefs = fs.readFileSync(
-  path.join(__dirname, "../../resources/graphql/crdc-datahub.graphql"),
-  "utf8",
-);
 
 describe("getFeatureFlags API test", () => {
   let configurationService;
@@ -26,20 +20,12 @@ describe("getFeatureFlags API test", () => {
   test("returns the flags stored in the database", async () => {
     findByType.mockResolvedValue({
       type: "FEATURE_FLAGS",
-      keys: {
-        isMaintenanceMode: false,
-        isChatBotEnabled: true,
-        isNetriasEnabled: true,
-      },
+      keys: { ...DEFAULT_FEATURE_FLAGS, isChatBotEnabled: true },
     });
 
     const flags = await configurationService.getFeatureFlags();
 
-    expect(flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: true,
-      isNetriasEnabled: true,
-    });
+    expect(flags).toEqual({ ...DEFAULT_FEATURE_FLAGS, isChatBotEnabled: true });
   });
 
   test("turns a flag off unless it is stored as true", async () => {
@@ -50,43 +36,27 @@ describe("getFeatureFlags API test", () => {
 
     const flags = await configurationService.getFeatureFlags();
 
-    expect(flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
   });
 
   test("turns every flag off and logs an error when the record is missing", async () => {
-    const consoleError = jest
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
     findByType.mockResolvedValue(null);
 
     const flags = await configurationService.getFeatureFlags();
 
-    expect(flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });
 
   test("turns every flag off and logs an error when the database cannot be read", async () => {
-    const consoleError = jest
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
+    const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
     findByType.mockRejectedValue(new Error("DB unavailable"));
 
     const flags = await configurationService.getFeatureFlags();
 
-    expect(flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
     expect(consoleError).toHaveBeenCalled();
     consoleError.mockRestore();
   });
@@ -128,7 +98,10 @@ describe("getFeatureFlags API test", () => {
 
     test.each([
       ["the record is missing", () => findByType.mockResolvedValueOnce(null)],
-      ["the database cannot be read", () => findByType.mockRejectedValueOnce(new Error("DB unavailable"))],
+      [
+        "the database cannot be read",
+        () => findByType.mockRejectedValueOnce(new Error("DB unavailable")),
+      ],
     ])("does not cache the fallback when %s", async (_name, failRead) => {
       failRead();
       await configurationService.getFeatureFlags();
