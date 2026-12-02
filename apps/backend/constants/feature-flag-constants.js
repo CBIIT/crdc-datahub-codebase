@@ -12,6 +12,7 @@ const FEATURE_FLAGS = Object.freeze({
 
   // Release
   NETRIAS: "isNetriasEnabled",
+  SRF_INQUIRE_WITHOUT_COMMENT: "isSRFInquireWithoutCommentEnabled_4007",
 });
 
 /**
@@ -20,7 +21,7 @@ const FEATURE_FLAGS = Object.freeze({
  * @type {Readonly<Object<string, boolean>>}
  */
 const DEFAULT_FEATURE_FLAGS = Object.freeze(
-  Object.fromEntries(Object.values(FEATURE_FLAGS).map((flag) => [flag, false])),
+  Object.fromEntries(Object.values(FEATURE_FLAGS).map((flag) => [flag, false]))
 );
 
 module.exports = Object.freeze({
@@ -28,4 +29,3 @@ module.exports = Object.freeze({
   FEATURE_FLAGS,
   DEFAULT_FEATURE_FLAGS,
 });
-
