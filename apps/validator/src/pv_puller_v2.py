@@ -27,14 +27,24 @@ def pull_pv_lists_v2(configs, mongo_dao):
     
     :param configs: Configuration settings for the puller.
     :param mongo_dao: Data access object for MongoDB operations.
+    :raises Exception: If the puller can't be initialized (e.g. the hidden models can't be fetched
+        from content.json). The error is logged and re-raised so the process exits non-zero.
+        Errors raised while pulling are logged and not re-raised.
     """
     log = get_logger('Permissive values and synonym puller')
     api_client = APIInvoker(configs)
     # synonym_puller = SynonymPuller(configs, mongo_dao, api_client)
     
     try:
-        # PVPullerV2 fetches the hidden models on init, so create it inside the try to log failures
+        # PVPullerV2 fetches the hidden models from content.json on init
         pv_puller = PVPullerV2(configs, mongo_dao, api_client)
+    except Exception as e:
+        # Re-raise so the process exits non-zero and job monitoring/retries see the failed refresh
+        log.critical(e)
+        log.critical('Failed to initialize the permissive values puller! Check debug log for details.')
+        raise
+
+    try:
         # pull pv, property, synonym, concept codes
         pv_puller.pull_property_pv_synonym_concept_codes()
     except (KeyboardInterrupt, SystemExit):

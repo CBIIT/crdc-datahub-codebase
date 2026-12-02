@@ -774,13 +774,14 @@ def test_pull_pv_lists_v2_puller_init_exception(
     mock_mongo_dao,
     mock_configs
 ):
-    """Test that a failure while creating the puller (e.g. content.json fetch) is logged, not raised"""
+    """Test that a failure while creating the puller (e.g. content.json fetch) is logged and re-raised"""
     mock_logger = MagicMock()
     mock_get_logger.return_value = mock_logger
     mock_puller_class.side_effect = Exception("content.json fetch failed")
 
-    # Should catch exception and log it
-    pull_pv_lists_v2(mock_configs, mock_mongo_dao)
+    # Should log the failure and re-raise so the process exits non-zero
+    with pytest.raises(Exception, match="content.json fetch failed"):
+        pull_pv_lists_v2(mock_configs, mock_mongo_dao)
 
     mock_logger.critical.assert_called()
 
