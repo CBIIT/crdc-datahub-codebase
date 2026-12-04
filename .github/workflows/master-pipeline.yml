@@ -1,5 +1,5 @@
-name: Master Pipeline (dev)
-run-name: "Master pipeline – ${{ inputs.branch }}"
+name: Master CICD Pipeline (dev)
+run-name: "Master CICD pipeline – ${{ inputs.branch }}"
 
 permissions:
   contents: read
@@ -59,12 +59,12 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
+          #repositories: |
+            #crdc-datahub-codebase
+            #crdc-datahub-monorepo-devops
+            #ctos-ghr-katalon-test
+          #permission-actions: write
+          #permission-contents: read
 
       - name: Run unit-test.yml
         env:
@@ -87,12 +87,12 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
+          #repositories: |
+            #crdc-datahub-codebase
+            #crdc-datahub-monorepo-devops
+            #ctos-ghr-katalon-test
+          #permission-actions: write
+          #permission-contents: read
 
       - name: Run build-all.yml
         env:
@@ -142,12 +142,12 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
+          #repositories: |
+            #crdc-datahub-codebase
+            #crdc-datahub-monorepo-devops
+            #ctos-ghr-katalon-test
+          #permission-actions: write
+          #permission-contents: read
 
       # Sequential on purpose: both runs read/write s3 versions/versions.<tag>.yaml
       - name: Run manual-deploy.yml (dev, then dev2)
@@ -178,12 +178,12 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
+          #repositories: |
+            #crdc-datahub-codebase
+            #crdc-datahub-monorepo-devops
+            #ctos-ghr-katalon-test
+          #permission-actions: write
+          #permission-contents: read
 
       - name: Run crdc-dh-dev-katalon-test.yml
         env:
@@ -206,12 +206,12 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
+          #repositories: |
+            #crdc-datahub-codebase
+            #crdc-datahub-monorepo-devops
+            #ctos-ghr-katalon-test
+          #permission-actions: write
+          #permission-contents: read
 
       - name: Run create-release.yml
         env:
