@@ -63,8 +63,8 @@ jobs:
             #crdc-datahub-codebase
             #crdc-datahub-monorepo-devops
             #ctos-ghr-katalon-test
-          #permission-actions: write
-          #permission-contents: read
+          permission-actions: write
+          permission-contents: read
 
       - name: Run unit-test.yml
         env:
@@ -146,8 +146,8 @@ jobs:
             #crdc-datahub-codebase
             #crdc-datahub-monorepo-devops
             #ctos-ghr-katalon-test
-          #permission-actions: write
-          #permission-contents: read
+          permission-actions: write
+          permission-contents: read
 
       # Sequential on purpose: both runs read/write s3 versions/versions.<tag>.yaml
       - name: Run manual-deploy.yml (dev, then dev2)
@@ -182,8 +182,8 @@ jobs:
             #crdc-datahub-codebase
             #crdc-datahub-monorepo-devops
             #ctos-ghr-katalon-test
-          #permission-actions: write
-          #permission-contents: read
+          permission-actions: write
+          permission-contents: read
 
       - name: Run crdc-dh-dev-katalon-test.yml
         env:
@@ -210,8 +210,8 @@ jobs:
             #crdc-datahub-codebase
             #crdc-datahub-monorepo-devops
             #ctos-ghr-katalon-test
-          #permission-actions: write
-          #permission-contents: read
+          permission-actions: write
+          permission-contents: read
 
       - name: Run create-release.yml
         env:
