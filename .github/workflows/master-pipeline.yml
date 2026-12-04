@@ -65,6 +65,7 @@ jobs:
             #ctos-ghr-katalon-test
           permission-actions: write
           permission-contents: read
+          permission-checks: read
 
       - name: Run unit-test.yml
         env:
@@ -87,12 +88,13 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          #repositories: |
-            #crdc-datahub-codebase
-            #crdc-datahub-monorepo-devops
-            #ctos-ghr-katalon-test
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
           permission-actions: write
           permission-contents: read
+          permission-checks: read
 
       - name: Run build-all.yml
         env:
@@ -126,7 +128,7 @@ jobs:
           echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: Deploy (dev, then dev2)
+    name: Deploy (dev)
     needs: build-images
     runs-on: ubuntu-latest
     env:
@@ -142,27 +144,35 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          #repositories: |
-            #crdc-datahub-codebase
-            #crdc-datahub-monorepo-devops
-            #ctos-ghr-katalon-test
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
           permission-actions: write
           permission-contents: read
+          permission-checks: read
 
       # Sequential on purpose: both runs read/write s3 versions/versions.<tag>.yaml
-      - name: Run manual-deploy.yml (dev, then dev2)
+      - name: Run manual-deploy.yml (dev)
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          for tier in dev dev2; do
-            EXTRA=()
-            [ -n "$UPLOADCLI" ] && EXTRA+=("uploadcliversion_image=$UPLOADCLI")
-            bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
-              environment=$tier \
-              release_image="$IMAGE_TAG" \
-              cdk_command=deploy \
-              "${EXTRA[@]}"
-          done
+          #for tier in dev dev2; do
+            #EXTRA=()
+            #[ -n "$UPLOADCLI" ] && EXTRA+=("uploadcliversion_image=$UPLOADCLI")
+            #bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
+              #environment=$tier \
+              #release_image="$IMAGE_TAG" \
+              #cdk_command=deploy \
+              #"${EXTRA[@]}"
+          #done
+          EXTRA=()
+          if [ -n "$UPLOADCLI" ]; then EXTRA+=("uploadcliversion_image=$UPLOADCLI"); fi
+          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
+            environment=dev \
+            release_image="$IMAGE_TAG" \
+            cdk_command=deploy \
+            "${EXTRA[@]}" 
 
   acceptance-test:
     name: Run acceptance tests (Katalon, dev)
@@ -178,12 +188,13 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          #repositories: |
-            #crdc-datahub-codebase
-            #crdc-datahub-monorepo-devops
-            #ctos-ghr-katalon-test
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
           permission-actions: write
           permission-contents: read
+          permission-checks: read
 
       - name: Run crdc-dh-dev-katalon-test.yml
         env:
@@ -206,12 +217,13 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          #repositories: |
-            #crdc-datahub-codebase
-            #crdc-datahub-monorepo-devops
-            #ctos-ghr-katalon-test
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
           permission-actions: write
           permission-contents: read
+          permission-checks: read
 
       - name: Run create-release.yml
         env:
