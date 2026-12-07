@@ -27,7 +27,7 @@ on:
 # Only one master run at a time (the image tag lookup and the shared
 # versions.<tag>.yaml in S3 are not safe against overlapping runs)
 concurrency:
-  group: master-pipeline
+  group: master-pipeline-2
   cancel-in-progress: false
 
 env:
@@ -59,10 +59,10 @@ jobs:
           client-id: ${{ secrets.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: CBIIT
-          #repositories: |
-            #crdc-datahub-codebase
-            #crdc-datahub-monorepo-devops
-            #ctos-ghr-katalon-test
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
           permission-actions: write
           permission-contents: read
           permission-checks: read
