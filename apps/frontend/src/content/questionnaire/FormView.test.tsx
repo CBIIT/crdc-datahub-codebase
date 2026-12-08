@@ -591,7 +591,7 @@ describe("Implementation Requirements", () => {
     expect(baseFormCtxState.inquireForm).not.toHaveBeenCalled();
   });
 
-  it("should inquire with an empty comment and navigate to the list when confirm is clicked", async () => {
+  it("should inquire without a comment and navigate to the list when confirm is clicked", async () => {
     mockUseFormMode.mockReturnValue({ formMode: "Review", readOnlyInputs: true });
     mockFormObject = {
       ref: { current: document.createElement("form") },
@@ -609,7 +609,7 @@ describe("Implementation Requirements", () => {
     await waitFor(() => {
       expect(mockNavigate).toHaveBeenCalledWith("/submission-requests");
     });
-    expect(baseFormCtxState.inquireForm).toHaveBeenCalledWith("");
+    expect(baseFormCtxState.inquireForm).toHaveBeenCalledWith(undefined);
   });
 
   it("should only inquire once when confirm is clicked repeatedly", async () => {

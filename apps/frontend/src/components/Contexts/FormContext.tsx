@@ -69,7 +69,7 @@ export type ContextState = {
   submitData?: () => Promise<string | boolean>;
   reopenForm?: () => Promise<string | boolean>;
   approveForm?: (data: ApproveFormInput, wholeProgram: boolean) => Promise<SetDataReturnType>;
-  inquireForm?: (comment: string) => Promise<string | boolean>;
+  inquireForm?: (comment?: string) => Promise<string | boolean>;
   rejectForm?: (comment: string) => Promise<string | boolean>;
   setData?: (
     questionnaire: QuestionnaireData,
@@ -401,13 +401,13 @@ export const FormProvider: FC<ProviderProps> = ({ children, id }: ProviderProps)
   };
 
   // Here we set the form to inquired through the API with a comment
-  const inquireForm = async (comment: string) => {
+  const inquireForm = async (comment?: string) => {
     setState((prevState) => ({ ...prevState, status: Status.SUBMITTING }));
 
     const { data: res, errors } = await inquireApp({
       variables: {
         _id: state?.data._id,
-        comment,
+        ...(comment !== undefined && { comment }),
       },
     }).catch((e) => ({ data: null, errors: [e] }));
 

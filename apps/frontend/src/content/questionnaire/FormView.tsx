@@ -361,7 +361,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
    *
    * @returns {Promise<boolean>} true if the inquire submission was successful, false otherwise
    */
-  const submitInquireForm = async (reviewComment: string): Promise<string | boolean> => {
+  const submitInquireForm = async (reviewComment?: string): Promise<string | boolean> => {
     if (formMode !== "Review") {
       return false;
     }
@@ -388,7 +388,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
    */
   const handleConfirmReturnRequest = async (): Promise<void> => {
     setIsReturningRequest(true);
-    await submitInquireForm("");
+    await submitInquireForm();
     setIsReturningRequest(false);
   };
 
