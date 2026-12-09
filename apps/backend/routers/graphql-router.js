@@ -122,8 +122,6 @@ dbConnector
     const notificationsService = new NotifyUser(emailService, config.tier);
 
     const logCollection = new MongoDBCollection(dbConnector.client, DATABASE_NAME, LOG_COLLECTION);
-    const propertyPVDAO = new PropertyPVDAO();
-    const propertyPVService = new PropertyPVService(configurationService, propertyPVDAO);
     const authorizationService = new AuthorizationService(configurationService);
     const organizationCollection = new MongoDBCollection(
       dbConnector.client,
@@ -222,6 +220,8 @@ dbConnector
 
     const tooltipService = new TooltipService();
     const dataModelService = new DataModelService(fetchDataModelInfo, configurationService);
+    const propertyPVDAO = new PropertyPVDAO();
+    const propertyPVService = new PropertyPVService(dataModelService, propertyPVDAO);
     const dataSyncService = new DataSyncService();
     const submissionService = new Submission(
       logCollection,
@@ -236,7 +236,6 @@ dbConnector
       config.export_queue,
       s3Service,
       emailParams,
-      config.dataCommonsList,
       config.sqs_loader_queue,
       qcResultsService,
       config.uploaderCLIConfigs,

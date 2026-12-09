@@ -60,7 +60,6 @@ describe("Submission.getUploaderCLIConfigs", () => {
       jest.fn(), // metadataQueueName
       jest.fn(), // s3Service
       jest.fn(), // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       mockUploaderCLIConfigs, // uploaderCLIConfigs

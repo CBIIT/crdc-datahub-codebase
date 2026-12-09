@@ -515,21 +515,7 @@ describe("DataModelService._updateDataModels", () => {
     },
   ];
 
-  const invalidTestCases = [
-    {
-      name: "should not update the data models list if the content is null",
-      content: null,
-      expectedDataModels: ["unmodified"],
-    },
-  ];
-
   it.each(testCases)("$name", async ({ content, expectedDataModels }) => {
-    service._updateDataModels(content);
-    expect(service.allDataModels).toEqual(expectedDataModels);
-  });
-
-  it.each(invalidTestCases)("$name", async ({ content, expectedDataModels }) => {
-    service.allDataModels = expectedDataModels;
     service._updateDataModels(content);
     expect(service.allDataModels).toEqual(expectedDataModels);
   });

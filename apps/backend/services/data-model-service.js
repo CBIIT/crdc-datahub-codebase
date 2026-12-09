@@ -141,49 +141,6 @@ class DataModelService {
   }
 
   /**
-   * Filters out hidden data models from the given list of data commons.
-   * @deprecated Use getDataModels() instead. Removed once callers are migrated.
-   * @param {string[]} dataCommonsList - The list of data commons to filter.
-   * @returns {Promise<string[]>} The filtered list of data commons. Empty (without refreshing) for an empty or invalid list.
-   */
-  async removeHiddenDataModels(dataCommonsList) {
-    if (!Array.isArray(dataCommonsList)) {
-      console.warn("Hidden Model Filtering: Invalid data commons list; returning empty list");
-      return [];
-    }
-    if (dataCommonsList.length === 0) {
-      return [];
-    }
-    await this.refreshHiddenModels();
-    if (!Array.isArray(this.hiddenDataModels)) {
-      console.error(
-        "Hidden Model Filtering: Invalid hidden data models list; returning original list"
-      );
-      return dataCommonsList;
-    }
-    return dataCommonsList.filter((dataCommon) => !this.hiddenDataModels.includes(dataCommon));
-  }
-
-  /**
-   * Whether the given model is hidden.
-   * @deprecated Use getDataModels() instead. Removed once callers are migrated.
-   * @param {string} modelName Data model (data commons) name
-   * @returns {Promise<boolean>}
-   */
-  async isModelHidden(modelName) {
-    if (typeof modelName !== "string") {
-      console.warn("Hidden Model Check: Invalid model name; returning true");
-      return true;
-    }
-    await this.refreshHiddenModels();
-    if (!Array.isArray(this.hiddenDataModels)) {
-      console.error("Hidden Model Check: Invalid hidden data models list; returning false");
-      return false;
-    }
-    return this.hiddenDataModels.includes(modelName);
-  }
-
-  /**
    * Reads the TTL from MODEL_CONTENT on every call, then refetches content.json when the cache has expired.
    * A null contentFetchDate means no valid fetch yet, so the cache is always treated as expired.
    * If the TTL read fails or is invalid, the last TTL read successfully is used (24 hours while lastTTLMinutes is null).
@@ -221,15 +178,6 @@ class DataModelService {
     } catch (error) {
       console.error("Unable to refresh data models: ", error.message);
     }
-  }
-
-  /**
-   * Temporary shim that keeps existing callers working until they move to getDataModels().
-   * @deprecated Use refreshDataModels() instead.
-   * @returns {Promise<void>}
-   */
-  async refreshHiddenModels() {
-    await this.refreshDataModels();
   }
 
   async _fetchContent() {

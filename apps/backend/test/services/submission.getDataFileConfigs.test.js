@@ -89,7 +89,6 @@ describe("Submission.getDataFileConfigs", () => {
       null, // metadataQueueName
       null, // s3Service
       null, // emailParams
-      [], // dataCommonsList
       null, // sqsLoaderQueue
       null, // qcResultsService
       null, // uploaderCLIConfigs

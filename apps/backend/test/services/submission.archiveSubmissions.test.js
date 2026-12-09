@@ -124,7 +124,6 @@ function makeService() {
     "metadata-queue",
     {}, // s3Service
     {}, // emailParams
-    [DATA_COMMONS], // dataCommonsList
     "sqs-loader-queue",
     {}, // qcResultsService
     {}, // uploaderCLIConfigs

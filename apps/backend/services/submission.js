@@ -1002,7 +1002,6 @@ class Submission {
    * @param {string} metadataQueueName Metadata SQS queue name
    * @param {object} s3Service S3 service
    * @param {object} emailParams Email parameters
-   * @param {string[]} dataCommonsList Allowed data commons
    * @param {string} sqsLoaderQueue Loader SQS queue name
    * @param {object} qcResultsService QC results service
    * @param {object} uploaderCLIConfigs Uploader CLI configuration
@@ -1027,7 +1026,6 @@ class Submission {
     metadataQueueName,
     s3Service,
     emailParams,
-    dataCommonsList,
     sqsLoaderQueue,
     qcResultsService,
     uploaderCLIConfigs,
@@ -1052,7 +1050,6 @@ class Submission {
     this.metadataQueueName = metadataQueueName;
     this.s3Service = s3Service;
     this.emailParams = emailParams;
-    this.allowedDataCommons = new Set(dataCommonsList);
     this.sqsLoaderQueue = sqsLoaderQueue;
     this.qcResultsService = qcResultsService;
     this.uploaderCLIConfigs = uploaderCLIConfigs;
@@ -1171,7 +1168,7 @@ class Submission {
    */
   async createSubmission(params, context) {
     verifySession(context).verifyInitialized();
-    if (typeof this.dataModelService?.removeHiddenDataModels !== "function") {
+    if (typeof this.dataModelService?.getDataModels !== "function") {
       console.error(
         "createSubmission: dataModelService is not initialized; cannot check hidden data models"
       );
@@ -1212,9 +1209,7 @@ class Submission {
     const dataType = [DATA_TYPE.METADATA_AND_DATA_FILES, DATA_TYPE.METADATA_ONLY].find(
       (i) => i.toLowerCase() === params?.dataType.toLowerCase()
     );
-    const visibleDataCommons = await this.dataModelService.removeHiddenDataModels([
-      ...this.allowedDataCommons,
-    ]);
+    const visibleDataCommons = await this.dataModelService.getDataModels();
     validateCreateSubmissionParams(params, visibleDataCommons, intention, dataType);
     const [approvedStudies, modelVersion, program] = await Promise.all([
       this._findApprovedStudies([params.studyID]),
@@ -1328,9 +1323,7 @@ class Submission {
       console.warn("Failed permission verification for listSubmissions, returning empty list");
       return { submissions: [], total: 0 };
     }
-    const dataCommonsList = await this.dataModelService.removeHiddenDataModels([
-      ...this.allowedDataCommons,
-    ]);
+    const dataCommonsList = await this.dataModelService.getDataModels();
     const res = await this.submissionDAO.listSubmissions(
       context?.userInfo,
       userScope,
