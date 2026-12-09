@@ -1,0 +1,244 @@
+name: Master CICD Pipeline (dev)
+run-name: "Master CICD pipeline – ${{ inputs.branch }}"
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to test, build and deploy (must have the workflow files)
+        required: true
+        default: dev
+      trivy_scan:
+        description: Run Trivy scan inside build-all
+        type: boolean
+        default: false
+      twistlock_scan:
+        description: Run Twistlock scan inside build-all (fails on CRITICAL/HIGH)
+        type: boolean
+        default: false
+      uploadcliversion_image:
+        description: Optional upload CLI version for manual-deploy (blank = keep current)
+        required: false
+        default: ""
+
+# Only one master run at a time (the image tag lookup and the shared
+# versions.<tag>.yaml in S3 are not safe against overlapping runs)
+concurrency:
+  group: master-pipeline-2
+  cancel-in-progress: false
+
+env:
+  BRANCH: ${{ inputs.branch }}
+  CODEBASE_REPO: CBIIT/crdc-datahub-codebase
+  DEVOPS_REPO: CBIIT/crdc-datahub-monorepo-devops
+  KATALON_REPO: CBIIT/ctos-ghr-katalon-test
+  # Branch of the devops / katalon repos holding the workflows ("" = default branch)
+  DEVOPS_REF: ""
+  KATALON_REF: ""
+
+# Every job below starts with the same "Generate GitHub App token" step.
+# Tokens expire after 1 hour, so each job mints its own fresh one.
+# Required secrets: APP_CLIENT_ID, APP_PRIVATE_KEY
+# The GitHub App must be installed on all three repos with
+# Actions: read & write and Contents: read.
+
+jobs:
+  unit-test:
+    name: Run unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run unit-test.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" unit-test.yml "$BRANCH"
+
+  build-images:
+    name: Build images
+    needs: unit-test
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run build-all.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" build-all.yml "$BRANCH" \
+            trivy_scan=${{ inputs.trivy_scan }} \
+            twistlock_scan=${{ inputs.twistlock_scan }}
+
+      # build-all pushes a git tag "<branch>.<n>" and uses it as the image tag,
+      # but a dispatched workflow can't return outputs, so read the newest tag.
+      - name: Resolve image tag produced by build-all
+        id: tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          TAG=$(gh api --paginate "repos/$CODEBASE_REPO/git/matching-refs/tags/$BRANCH." --jq '.[].ref' \
+                | sed 's|refs/tags/||' | sort -V | tail -1)
+          [ -n "$TAG" ] || { echo "::error::No tag found for $BRANCH.*"; exit 1; }
+
+          # Sanity check: the tag must point at the current branch head
+          TAG_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$TAG" --jq .sha)
+          HEAD_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$BRANCH" --jq .sha)
+          if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+            echo "::error::Latest tag $TAG ($TAG_SHA) is not the head of $BRANCH ($HEAD_SHA)"
+            exit 1
+          fi
+
+          echo "Image tag: $TAG"
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy (dev)
+    needs: build-images
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      UPLOADCLI: ${{ inputs.uploadcliversion_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      # Sequential on purpose: both runs read/write s3 versions/versions.<tag>.yaml
+      - name: Run manual-deploy.yml (dev)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          #for tier in dev dev2; do
+            #EXTRA=()
+            #[ -n "$UPLOADCLI" ] && EXTRA+=("uploadcliversion_image=$UPLOADCLI")
+            #bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
+              #environment=$tier \
+              #release_image="$IMAGE_TAG" \
+              #cdk_command=deploy \
+              #"${EXTRA[@]}"
+          #done
+          EXTRA=()
+          if [ -n "$UPLOADCLI" ]; then EXTRA+=("uploadcliversion_image=$UPLOADCLI"); fi
+          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
+            environment=dev \
+            release_image="$IMAGE_TAG" \
+            cdk_command=deploy \
+            "${EXTRA[@]}" 
+
+  acceptance-test:
+    name: Run acceptance tests (Katalon, dev)
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run crdc-dh-dev-katalon-test.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/scripts/dispatch-and-wait.sh "$KATALON_REPO" crdc-dh-dev-katalon-test.yml "$KATALON_REF"
+
+  # TODO: CVE scan job goes here later (build-all can already run Trivy/Twistlock)
+
+  create-release:
+    name: Create release tag
+    needs: [build-images, acceptance-test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run create-release.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" create-release.yml "$DEVOPS_REF" \
+            release_image=${{ needs.build-images.outputs.image_tag }}
+
+  # Mirrors the red "Failed" node in the diagram
+  report-failure:
+    name: Failed
+    if: failure()
+    needs: [unit-test, build-images, deploy, acceptance-test, create-release]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Pipeline failed - see the failed job above."
+          echo "### Pipeline failed :x:" >> "$GITHUB_STEP_SUMMARY"

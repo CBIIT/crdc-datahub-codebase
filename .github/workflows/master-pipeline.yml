@@ -18,7 +18,7 @@ on:
       twistlock_scan:
         description: Run Twistlock scan inside build-all (fails on CRITICAL/HIGH)
         type: boolean
-        default: false
+        default: true
       uploadcliversion_image:
         description: Optional upload CLI version for manual-deploy (blank = keep current)
         required: false
@@ -101,8 +101,10 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" build-all.yml "$BRANCH" \
-            trivy_scan=${{ inputs.trivy_scan }} \
-            twistlock_scan=${{ inputs.twistlock_scan }}
+            trivy_scan=false \
+            twistlock_scan=false                                                                               
+            #trivy_scan=${{ inputs.trivy_scan }} \
+            #twistlock_scan=${{ inputs.twistlock_scan }}
 
       # build-all pushes a git tag "<branch>.<n>" and uses it as the image tag,
       # but a dispatched workflow can't return outputs, so read the newest tag.
@@ -127,6 +129,473 @@ jobs:
           echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
+  # ──────────────────────────────────────────────
+  # Twistlock scan: pulls each image pushed by build-all from ECR and scans it
+  # (same runner group, environment, AWS role and twistcli steps as build-all.yml)
+  # ──────────────────────────────────────────────
+  twistlock-scan:
+    name: Twistlock scan - ${{ matrix.name }}
+    if: ${{ inputs.twistlock_scan }}
+    needs: build-images
+    runs-on:
+      group: cbiit-global-runners
+      labels: [nonprod-org-runner]
+    environment: build
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      REGION: "us-east-1"
+      TWISTLOCK_URL: "https://twistlock.nci.nih.gov"
+      TWISTLOCK_PATH: "/opt/twistlock/twistcli"
+      TWISTLOCK_SECRET_ID: "prod/twistlock"
+    strategy:
+      fail-fast: false   # scan every image even if one fails
+      matrix:
+        include:
+          - name: authn
+            ecr_repo: crdc-hub-authn
+          - name: backend
+            ecr_repo: crdc-hub-backend
+          - name: frontend
+            ecr_repo: crdc-hub-frontend
+          - name: chatbot-backend
+            ecr_repo: crdc-hub-chatbot-be
+          - name: essential-validation
+            ecr_repo: crdc-hub-essentialvalidation
+          - name: export-validation
+            ecr_repo: crdc-hub-exportvalidation
+          - name: file-validation
+            ecr_repo: crdc-hub-filevalidation
+          - name: metadata-validation
+            ecr_repo: crdc-hub-metadatavalidation
+          - name: pv-puller
+            ecr_repo: crdc-hub-pvpuller
+          - name: file-integrity
+            ecr_repo: crdc-hub-file-integrity
+    steps:
+      - name: Set image name
+        run: |
+          uname -a
+          cat /etc/os-release
+          systemctl status docker
+          echo "IMAGE_NAME=${{ secrets.AWS_ECR_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}" >> $GITHUB_ENV
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_BUILD_ROLE_TO_ASSUME }}
+
+      - name: Load Twistlock credentials from AWS Secrets Manager
+        run: |
+          set -Eeuo pipefail
+
+          SECRET_JSON=$(aws secretsmanager get-secret-value \
+            --region "$REGION" \
+            --secret-id "$TWISTLOCK_SECRET_ID" \
+            --query SecretString \
+            --output text)
+          export SECRET_JSON
+
+          TWISTLOCK_USERNAME=$(python3 -c 'import json, os; print(json.loads(os.environ["SECRET_JSON"])["username"])')
+          TWISTLOCK_PASSWORD=$(python3 -c 'import json, os; print(json.loads(os.environ["SECRET_JSON"])["password"])')
+
+          test -n "$TWISTLOCK_USERNAME"
+          test -n "$TWISTLOCK_PASSWORD"
+
+          echo "::add-mask::$TWISTLOCK_USERNAME"
+          echo "::add-mask::$TWISTLOCK_PASSWORD"
+
+          {
+            echo "TWISTLOCK_USERNAME=$TWISTLOCK_USERNAME"
+            echo "TWISTLOCK_PASSWORD=$TWISTLOCK_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Login to Amazon ECR
+        run: |
+          REGISTRY_URL="${{ secrets.AWS_ECR_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
+          aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $REGISTRY_URL
+
+      - name: Pull Image from ECR
+        run: |
+          echo "Pulling: $IMAGE_NAME"
+          docker pull $IMAGE_NAME
+
+      - name: Download Twistlock CLI (twistcli) to runner
+        run: |
+          set -Eeuo pipefail
+
+          TWISTLOCK_PATH="${RUNNER_TEMP}/twistcli"
+
+          curl --fail --silent --show-error --location -u "${TWISTLOCK_USERNAME}:${TWISTLOCK_PASSWORD}" --output "${TWISTLOCK_PATH}" "${TWISTLOCK_URL}/api/v1/util/twistcli"
+          test -s "${TWISTLOCK_PATH}"
+          chmod 0755 "${TWISTLOCK_PATH}"
+
+          echo "TWISTLOCK_PATH=${TWISTLOCK_PATH}" >> "$GITHUB_ENV"
+
+          echo "Downloaded TwistCLI:"
+          ls -lh "${TWISTLOCK_PATH}"
+          "${TWISTLOCK_PATH}" --version
+
+          docker image prune --all --force --filter "until=24h"
+
+          df -h
+          docker system df
+
+      - name: Run Twistlock Scan
+        run: |
+          set -uo pipefail
+          SCAN_LOG="scan-output-${{ matrix.name }}.log"
+          SCAN_JSON="scan-${{ matrix.name }}.json"
+
+          set +e
+          echo "========================================"
+          echo "Scanning: $IMAGE_NAME"
+          echo "========================================"
+          ${TWISTLOCK_PATH} images scan \
+            --address "${TWISTLOCK_URL}" \
+            --user "${TWISTLOCK_USERNAME}" \
+            --password "${TWISTLOCK_PASSWORD}" \
+            --output-file "$SCAN_JSON" \
+            "$IMAGE_NAME" \
+            2>&1 | tee "$SCAN_LOG"
+
+          SCAN_EXIT_CODE=${PIPESTATUS[0]}
+          set -e
+
+          echo "TwistCLI exit code: $SCAN_EXIT_CODE"
+
+          # Pass/fail is decided by the twistlock-report job (fixable CRITICAL/HIGH only), so a
+          # non-zero twistcli exit (console policy) must not fail this job when a report exists.
+          if [ -s "$SCAN_JSON" ]; then
+            echo "Scan report produced; pass/fail is decided by the report job."
+            exit 0
+          fi
+          echo "::error::No scan report produced (twistcli exit code $SCAN_EXIT_CODE)"
+          exit 1
+
+      # Writes result-<name>.json: counts per severity plus, for each finding, whether a fix exists
+      - name: Format scan results
+        if: always()
+        run: |
+          python3 - "scan-${{ matrix.name }}.json" "${{ matrix.name }}" << 'PYEOF'
+          import json
+          import os
+          import re
+          import sys
+
+          scan_file, image_label = sys.argv[1], sys.argv[2]
+          image_name = os.environ.get("IMAGE_NAME", "")
+          result_file = f"result-{image_label}.json"
+
+
+          def write_result(result):
+              with open(result_file, "w") as out:
+                  json.dump(result, out, indent=2)
+
+
+          try:
+              with open(scan_file) as f:
+                  data = json.load(f)
+          except Exception as e:
+              print(f"Could not read/parse {scan_file}: {e}")
+              write_result({
+                  "scanner": "Twistlock", "service": image_label, "image": image_name,
+                  "critical": 0, "high": 0, "medium": 0, "low": 0,
+                  "critical_fixable": 0, "high_fixable": 0, "findings": [],
+                  "has_critical_or_high": False, "has_fixable_critical_or_high": False,
+                  "report_available": False,
+              })
+              sys.exit(0)
+
+
+          def fixed_version(v):
+              """Version that contains the fix, or '' when no fix is available."""
+              explicit = str(v.get("fixedVersion") or "").strip()
+              if explicit:
+                  return explicit
+              m = re.match(r"\s*fixed in\s+(.+)", str(v.get("status") or ""), re.I)
+              return m.group(1).strip() if m else ""
+
+
+          def is_fixable(v):
+              if fixed_version(v):
+                  return True
+              status = str(v.get("status") or "").strip().lower()
+              if status:  # explicit status wins: "fixed in x" is fixable, "affected"/"deferred" is not
+                  return status.startswith("fixed")
+              return bool(v.get("fixDate"))  # no status text: fall back to the vendor fix date
+
+
+          results = data if isinstance(data, list) else data.get("results", [data])
+
+          rows = []
+          sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+          fixable_counts = {"critical": 0, "high": 0}
+
+          for result in results:
+              for v in result.get("vulnerabilities") or []:
+                  sev = (v.get("severity") or "unknown").lower()
+                  fixable = is_fixable(v)
+                  if sev in sev_counts:
+                      sev_counts[sev] += 1
+                  if sev in fixable_counts and fixable:
+                      fixable_counts[sev] += 1
+                  rows.append({
+                      "package": v.get("packageName", v.get("id", "")),
+                      "cve": v.get("cve") or v.get("id", ""),
+                      "severity": (v.get("severity") or "").upper(),
+                      "status": v.get("status", "fixed" if fixable else "affected"),
+                      "installed": v.get("packageVersion", ""),
+                      "fixed": fixed_version(v) or ("fix available" if fixable else "not fixed"),
+                      "fixable": fixable,
+                  })
+
+          total = len(rows)
+          summary = (f"Total: {total} (CRITICAL: {sev_counts['critical']}, HIGH: {sev_counts['high']}, "
+                     f"MEDIUM: {sev_counts['medium']}, LOW: {sev_counts['low']}; "
+                     f"fixable CRITICAL/HIGH: {fixable_counts['critical'] + fixable_counts['high']})")
+
+          print("=" * 100)
+          print(f"Twistlock Scan Results: {image_label}")
+          print("=" * 100)
+          print(summary)
+          print()
+
+          if not rows:
+              print("No vulnerabilities found.")
+          else:
+              cols = ["package", "cve", "severity", "status", "installed", "fixed"]
+              headers = ["Library", "Vulnerability", "Severity", "Status", "Installed Version", "Fixed Version"]
+              widths = [max(len(h), max((len(str(r[c])) for r in rows), default=0)) for h, c in zip(headers, cols)]
+
+              def line(char="-"):
+                  return "+" + "+".join(char * (w + 2) for w in widths) + "+"
+
+              def fmt_row(vals):
+                  return "| " + " | ".join(str(v).ljust(w) for v, w in zip(vals, widths)) + " |"
+
+              print(line())
+              print(fmt_row(headers))
+              print(line())
+              for r in rows:
+                  print(fmt_row([r[c] for c in cols]))
+              print(line())
+
+          with open(f"scan-table-{image_label}.txt", "w") as out:
+              out.write(summary + "\n")
+
+          findings = [
+              {
+                  "library": str(r["package"]).strip(),
+                  "cve": str(r["cve"]).strip(),
+                  "severity": str(r["severity"]).strip(),
+                  "installed": str(r["installed"]).strip(),
+                  "fixed": "" if r["fixed"] in ("not fixed", "fix available") else str(r["fixed"]).strip(),
+                  "fixable": r["fixable"],
+              }
+              for r in rows
+          ]
+
+          write_result({
+              "scanner": "Twistlock",
+              "service": image_label,
+              "image": image_name,
+              **sev_counts,
+              "critical_fixable": fixable_counts["critical"],
+              "high_fixable": fixable_counts["high"],
+              "findings": findings,
+              "has_critical_or_high": sev_counts["critical"] > 0 or sev_counts["high"] > 0,
+              "has_fixable_critical_or_high": fixable_counts["critical"] > 0 or fixable_counts["high"] > 0,
+              "report_available": True,
+          })
+          print(f"Result written to {result_file}")
+          PYEOF
+
+      - name: Upload per-image result summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twistlock-result-${{ matrix.name }}
+          path: result-${{ matrix.name }}.json
+          retention-days: 2
+
+  # ──────────────────────────────────────────────
+  # Twistlock report + gate
+  #   FAIL    : CRITICAL/HIGH findings that have a fix (or a missing scan report)
+  #   PROCEED : CRITICAL/HIGH findings with no fix are listed as accepted
+  # ──────────────────────────────────────────────
+  twistlock-report:
+    name: Twistlock report
+    needs: [build-images, twistlock-scan]
+    if: ${{ always() && needs.twistlock-scan.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # continue-on-error: if every scan leg failed there is nothing to download, and the
+      # report step then flags each image as "NO REPORT" instead of this step erroring
+      - name: Download Twistlock per-image result summaries
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: twistlock-result-*
+          path: twistlock-results
+          merge-multiple: true
+
+      - name: Build Twistlock report and evaluate pass/fail
+        run: |
+          python3 - << 'PYEOF'
+          import csv
+          import glob
+          import json
+          import os
+
+          # Keep in sync with the twistlock-scan matrix
+          SERVICES = [
+              "authn", "backend", "frontend", "chatbot-backend", "essential-validation",
+              "export-validation", "file-validation", "metadata-validation", "pv-puller",
+              "file-integrity",
+          ]
+          OUT_DIR = "twistlock-report"
+          SUMMARY_LIMIT = 900_000  # GitHub caps a step summary at 1 MiB
+          os.makedirs(OUT_DIR, exist_ok=True)
+
+
+          def cell(value):
+              return str(value if value not in (None, "") else "-").replace("|", "\\|").replace("`", "'").replace("\n", " ")
+
+
+          results = {}
+          for path in sorted(glob.glob("twistlock-results/*.json")):
+              try:
+                  with open(path) as f:
+                      data = json.load(f)
+                  results[data.get("service", os.path.basename(path))] = data
+              except Exception as error:
+                  print(f"Could not read {path}: {error}")
+
+          rows, findings, missing = [], [], []
+          blocking = no_fix = 0
+
+          for svc in SERVICES:
+              r = results.get(svc)
+              if r is None or not r.get("report_available", True):
+                  missing.append(svc)
+                  rows.append((svc, "-", "-", "-", "-", "-", "❌ NO REPORT"))
+                  continue
+              crit, high = r.get("critical", 0), r.get("high", 0)
+              fixable = r.get("critical_fixable", 0) + r.get("high_fixable", 0)
+              unfixable = max(crit + high - fixable, 0)
+              blocking += fixable
+              no_fix += unfixable
+              if fixable:
+                  status = f"❌ FAIL - {fixable} CRITICAL/HIGH with a fix available"
+              elif crit + high:
+                  status = f"⚠️ PASS - {crit + high} CRITICAL/HIGH, no fix available"
+              else:
+                  status = "✅ PASS"
+              rows.append((svc, crit, high, fixable, r.get("medium", 0), r.get("low", 0), status))
+              for f in r.get("findings") or []:
+                  f = {"service": svc, **f}
+                  f["action"] = "BLOCKING - fix available" if f.get("fixable") else "Accepted - no fix available"
+                  findings.append(f)
+
+          failed = blocking > 0 or bool(missing)
+
+          # ---- CSV with every finding (including medium/low) --------------------------
+          with open(os.path.join(OUT_DIR, "twistlock-findings.csv"), "w", newline="") as fh:
+              writer = csv.writer(fh)
+              writer.writerow(["service", "severity", "cve", "library", "installed", "fixed", "fixable", "action"])
+              for f in findings:
+                  writer.writerow([f["service"], f.get("severity"), f.get("cve"), f.get("library"),
+                                   f.get("installed"), f.get("fixed"), f.get("fixable"), f["action"]])
+
+          # ---- Markdown report ---------------------------------------------------------
+          lines = ["# Twistlock Scan Report", ""]
+          lines.append(f"- Branch: `{os.environ.get('BRANCH', '-')}`")
+          lines.append(f"- Image tag: `{os.environ.get('IMAGE_TAG', '-')}`")
+          if os.environ.get("RUN_URL"):
+              lines.append(f"- Run: {os.environ['RUN_URL']}")
+          lines += [
+              "- Gate: **fails on CRITICAL/HIGH vulnerabilities that have a fixed version available**. "
+              "CRITICAL/HIGH with no fixed version are reported below but do not block deployment.",
+              "",
+          ]
+          if failed:
+              parts = []
+              if blocking:
+                  parts.append(f"{blocking} CRITICAL/HIGH finding(s) with a fix available")
+              if missing:
+                  parts.append("missing scan report - " + ", ".join(missing))
+              lines.append("## ❌ Result: FAILED (" + "; ".join(parts) + ")")
+          else:
+              note = f" ({no_fix} CRITICAL/HIGH without a fix are accepted)" if no_fix else ""
+              lines.append("## ✅ Result: PASSED" + note)
+          lines.append("| Service | Critical | High | Fixable Critical/High | Medium | Low | Status |")
+          lines.append("|---|---|---|---|---|---|---|")
+          for row in rows:
+              lines.append("| " + " | ".join(cell(c) for c in row) + " |")
+          lines.append("")
+
+          detail = sorted(
+              (f for f in findings if str(f.get("severity", "")).upper() in ("CRITICAL", "HIGH")),
+              key=lambda f: (not f.get("fixable"), str(f.get("severity")) != "CRITICAL",
+                             f["service"], str(f.get("cve"))),
+          )
+          lines += ["## CRITICAL / HIGH findings", ""]
+          if not detail:
+              lines += ["None.", ""]
+          else:
+              lines.append("| Action | Service | Severity | CVE | Library | Installed | Fixed in |")
+              lines.append("|---|---|---|---|---|---|---|")
+              for f in detail:
+                  lines.append("| " + " | ".join(cell(x) for x in (
+                      f["action"], f["service"], f.get("severity"), f.get("cve"),
+                      f.get("library"), f.get("installed"), f.get("fixed"))) + " |")
+              lines.append("")
+          lines.append("Medium/low findings and the full list are in `twistlock-findings.csv` (artifact `twistlock-security-report`).")
+
+          report = "\n".join(lines) + "\n"
+          with open(os.path.join(OUT_DIR, "twistlock-report.md"), "w") as fh:
+              fh.write(report)
+
+          summary = report
+          if len(summary) > SUMMARY_LIMIT:
+              summary = summary[:summary.rfind("\n", 0, SUMMARY_LIMIT)] + \
+                  "\n\n_Report truncated - download artifact `twistlock-security-report` for the full list._\n"
+          print(summary)
+          with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as fh:
+              fh.write(summary)
+
+          if blocking:
+              print(f"::error::{blocking} CRITICAL/HIGH vulnerabilities have a fix available")
+          if missing:
+              print("::error::Missing Twistlock report for: " + ", ".join(missing))
+          if no_fix:
+              print(f"::warning::{no_fix} CRITICAL/HIGH vulnerabilities have no fix available (accepted, not blocking)")
+
+          with open(os.environ.get("GITHUB_ENV", os.devnull), "a") as fh:
+              fh.write(f"BLOCKING_FINDINGS={'true' if failed else 'false'}\n")
+          PYEOF
+
+      - name: Upload Twistlock report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twistlock-security-report
+          path: twistlock-report/
+          retention-days: 30
+
+      - name: Fail if fixable CRITICAL/HIGH vulnerabilities are found or a scan report is missing
+        if: env.BLOCKING_FINDINGS == 'true'
+        run: |
+          echo "Failing pipeline: CRITICAL/HIGH vulnerabilities with a fix were found, or a Twistlock report is missing."
+          echo "See the Twistlock report in the job summary and the twistlock-security-report artifact."
+          exit 1
   deploy:
     name: Deploy (dev)
     needs: build-images
@@ -232,11 +701,28 @@ jobs:
           bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" create-release.yml "$DEVOPS_REF" \
             release_image=${{ needs.build-images.outputs.image_tag }}
 
+  successful:
+    name: Successful
+    needs: [unit-test, build-images, twistlock-scan, twistlock-report, deploy, acceptance-test, create-release]
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+    steps:
+      - run: |
+          echo "Pipeline succeeded for $BRANCH (image tag: $IMAGE_TAG)"
+          {
+            echo "### Pipeline successful :white_check_mark:"
+            echo "- Branch: \`$BRANCH\`"
+            echo "- Image tag / release: \`$IMAGE_TAG\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # Mirrors the red "Failed" node in the diagram
   report-failure:
     name: Failed
     if: failure()
-    needs: [unit-test, build-images, deploy, acceptance-test, create-release]
+    #needs: [unit-test, build-images, deploy, acceptance-test, create-release]
+    needs: [unit-test, build-images, twistlock-scan, twistlock-report, deploy, acceptance-test, create-release]
     runs-on: ubuntu-latest
     steps:
       - run: |
