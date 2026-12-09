@@ -492,11 +492,9 @@ dbConnector
         propertyPVService.retrievePVsByPropertyName.bind(propertyPVService),
     };
     dataModelService
-      .refreshHiddenModels()
-      .then(() =>
-        console.log(`Hidden models initialized: [${dataModelService.hiddenDataModels.join(", ")}]`)
-      )
-      .catch((error) => console.error("Failed to initialize hidden models:", error));
+      .getDataModels(true)
+      .then((dataModels) => console.log(`Data models initialized: [${dataModels.join(", ")}]`))
+      .catch((error) => console.error("Failed to initialize data models:", error));
   })
   .catch((error) => {
     console.error("GraphQL router initialization failed:", error);
