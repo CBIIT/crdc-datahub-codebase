@@ -14,6 +14,7 @@ const config = require("../config");
 const { DATABASE_NAME } = require("../crdc-datahub-database-drivers/database-constants");
 
 const backfillSubmissionRequestID = require("./recurring/backfill-submission-request-id");
+const ensureCollections = require("./recurring/ensure-collections");
 const ensureIndexes = require("./recurring/ensure-indexes");
 const syncPbacDefaults = require("./recurring/sync-pbac-defaults");
 const initializeFeatureFlagsConfig = require("./versioned/3-7-2-initialize-feature-flags-config");
@@ -37,6 +38,11 @@ const VERSIONED = [
 ];
 
 const RECURRING = [
+  // Must precede ensure-indexes: it does not create collections.
+  {
+    file: "recurring/ensure-collections.js",
+    module: ensureCollections,
+  },
   {
     file: "recurring/ensure-indexes.js",
     module: ensureIndexes,

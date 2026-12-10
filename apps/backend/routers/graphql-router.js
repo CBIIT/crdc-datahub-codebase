@@ -490,9 +490,17 @@ dbConnector
       retrievePVsByPropertyName:
         propertyPVService.retrievePVsByPropertyName.bind(propertyPVService),
     };
+    // Sequential on purpose: the first call populates the cache, so the second does not refetch content.json
     dataModelService
       .getDataModels(true)
-      .then((dataModels) => console.log(`Data models initialized: [${dataModels.join(", ")}]`))
+      .then(async (allModels) => {
+        const visibleModels = await dataModelService.getDataModels(false);
+        const hiddenModels = allModels.filter((model) => !visibleModels.includes(model));
+        console.log(`Data models initialized: [${visibleModels.join(", ")}]`);
+        if (hiddenModels.length > 0) {
+          console.log(`Hidden data models: [${hiddenModels.join(", ")}]`);
+        }
+      })
       .catch((error) => console.error("Failed to initialize data models:", error));
   })
   .catch((error) => {
