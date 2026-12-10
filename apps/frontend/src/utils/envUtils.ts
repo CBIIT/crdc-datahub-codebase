@@ -17,6 +17,8 @@ export const ReleaseRegex = /^(\d{1,4}\.\d{1,4}\.\d{1,4}).*/;
  * If it is not set, return an empty string.
  *
  * @note This utility expects the current tag to be defined as `X.X.X.buildNumber`.
+ * @note This is the version of the running build. The version displayed in the footer
+ *   is read from the static content repository instead, see {@link useReleaseVersion}.
  * @see {@link AppEnv.VITE_FE_VERSION}
  * @returns The parsed release version or "N/A" if not set.
  */
@@ -47,21 +49,21 @@ export const parseReleaseVersion = (): string => {
 };
 
 /**
- * Builds the Release Notes Markdown URL for the current deployment tier.
+ * Builds the URL of a static content document for the current deployment tier.
  *
- * @returns The URL to the Release Notes Markdown file.
+ * @param path The path of the document within the static content repository.
+ * @returns The URL to the document on the branch matching the deployment tier.
  * @note Logs an error and defaults to prod if the tier is missing or invalid.
  */
-export const buildReleaseNotesUrl = (): string => {
+export const buildStaticContentUrl = (path: string): string => {
   const { VITE_DEV_TIER } = env || {};
-  const tier = typeof VITE_DEV_TIER === "string" ? VITE_DEV_TIER.trim().toLowerCase() : "";
 
-  if (!/^[a-z0-9]+$/.test(tier)) {
-    Logger.error("buildReleaseNotesUrl: VITE_DEV_TIER is missing or invalid", { VITE_DEV_TIER });
-    return "https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/content/release-notes.md";
+  if (typeof VITE_DEV_TIER !== "string" || !/^[a-z0-9]+$/.test(VITE_DEV_TIER)) {
+    Logger.error("buildStaticContentUrl: VITE_DEV_TIER is missing or invalid", { VITE_DEV_TIER });
+    return `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/${path}`;
   }
 
-  return `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/${tier}/content/release-notes.md`;
+  return `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/${VITE_DEV_TIER}/${path}`;
 };
 
 /**
