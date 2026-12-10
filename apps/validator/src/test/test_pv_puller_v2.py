@@ -18,12 +18,9 @@ from common.constants import (
     PROPERTY_PERMISSIBLE_VALUES,
     STS_DATA_RESOURCE_CONFIG,
     STS_DATA_RESOURCE_API,
-    DATA_COMMONS_LIST,
-    CONFIG_TYPE,
     TIER_CONFIG,
     MODEL_CONTENT_REPO_URL,
     MODEL_CONTENT_PATH,
-    KEY,
     PROPERTY,
     MODEL,
     VERSION
@@ -33,20 +30,21 @@ from common.constants import (
 # ==================== Fixtures ====================
 
 @pytest.fixture(autouse=True)
-def mock_fetch_hidden_models():
-    """Mock the content.json hidden models lookup so no test makes an HTTP call"""
-    with patch('pv_puller_v2.fetch_hidden_models', return_value=["model3"]) as mock_fetch:
+def mock_model_content():
+    """Mock the content.json HTTP fetch so no test makes an HTTP call"""
+    content = {
+        "model1": {},
+        "model2": {"isHidden": False},
+        "model3": {"isHidden": True},
+    }
+    with patch('common.model_content_reader.fetch_model_content', return_value=content) as mock_fetch:
         yield mock_fetch
 
 
 @pytest.fixture
 def mock_mongo_dao():
     """Mock MongoDB Data Access Object"""
-    dao = MagicMock()
-    dao.get_configuration_by_ev_var.return_value = [
-        {CONFIG_TYPE: DATA_COMMONS_LIST, KEY: ["model1", "model2", "model3"]}
-    ]
-    return dao
+    return MagicMock()
 
 
 @pytest.fixture
@@ -78,8 +76,8 @@ def mock_logger():
 # ==================== Test PVPullerV2 Class ====================
 
 @patch('pv_puller_v2.get_logger')
-def test_pv_puller_v2_init_with_data_commons_and_hidden_models(mock_get_logger, mock_mongo_dao, mock_api_client, mock_configs):
-    """Test PVPullerV2 initialization with data commons list and hidden models"""
+def test_pv_puller_v2_init_with_data_models_and_hidden_models(mock_get_logger, mock_mongo_dao, mock_api_client, mock_configs):
+    """Test PVPullerV2 initialization with data models and hidden models from content.json"""
     mock_get_logger.return_value = MagicMock()
     
     puller = PVPullerV2(mock_configs, mock_mongo_dao, mock_api_client)
@@ -91,15 +89,13 @@ def test_pv_puller_v2_init_with_data_commons_and_hidden_models(mock_get_logger, 
 
 
 @patch('pv_puller_v2.get_logger')
-def test_pv_puller_v2_init_no_configuration(mock_get_logger, mock_api_client, mock_configs):
-    """Test PVPullerV2 initialization with no configuration"""
-    mock_mongo_dao = MagicMock()
-    mock_mongo_dao.get_configuration_by_ev_var.return_value = None
+def test_pv_puller_v2_init_raises_without_model_definitions(mock_get_logger, mock_model_content, mock_mongo_dao, mock_api_client, mock_configs):
+    """Test PVPullerV2 initialization raises ValueError when content.json has no model definitions"""
     mock_get_logger.return_value = MagicMock()
-    
-    puller = PVPullerV2(mock_configs, mock_mongo_dao, mock_api_client)
-    
-    assert puller.pv_models == []
+    mock_model_content.return_value = {}
+
+    with pytest.raises(ValueError):
+        PVPullerV2(mock_configs, mock_mongo_dao, mock_api_client)
 
 
 @patch('pv_puller_v2.retrieveAllPropertyViaAPI')
@@ -274,6 +270,26 @@ def test_retrieve_all_property_via_api_no_results(
     result = retrieveAllPropertyViaAPI(mock_configs, pv_models, mock_logger, mock_api_client)
     
     assert result == (None, None, None)
+
+
+@patch('pv_puller_v2.process_sts_property_pv')
+def test_retrieve_all_property_via_api_encodes_model_name(
+    mock_process_sts,
+    mock_api_client,
+    mock_configs,
+    mock_logger
+):
+    """Test that model names with spaces or reserved characters are percent-encoded in STS URLs"""
+    mock_api_client.get_all_data_elements_v2.return_value = [[{"property": "prop1"}], [{"property": "prop2"}]]
+    mock_process_sts.return_value = ([{"property": "prop1"}], set(), set())
+
+    base = mock_configs[STS_API_ALL_URL_V2]
+    retrieveAllPropertyViaAPI(mock_configs, ["Test MDF", "a/b"], mock_logger, mock_api_client)
+
+    mock_api_client.get_all_data_elements_v2.assert_called_once_with([
+        f"{base}/Test%20MDF",
+        f"{base}/a%2Fb",
+    ])
 
 
 # ==================== Test process_sts_property_pv ====================
