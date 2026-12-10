@@ -8,9 +8,11 @@ Reference for Mongoose ODM APIs and features that are incompatible with, or requ
 | Field         | Value                                                             |
 | ------------- | ----------------------------------------------------------------- |
 | Target engine | Amazon DocumentDB **8.0** (see `awscdk/crdcdh/app/documentdb.py`) |
-| ODM / driver  | **Mongoose 9.8.0** (nested MongoDB Node driver **7.5.x**)         |
+| ODM / driver  | **Mongoose 9.13.2** (nested MongoDB Node driver **7.9.x**)        |
 | Other drivers | Top-level `mongodb@5` remains for sessions (`connect-mongo`) and migration scripts — separate from Mongoose’s nested driver |
 | Last reviewed | 2026-11-09                                                        |
+
+> **Pending DocumentDB verification:** the Mongoose 9.13.2 / driver 7.9.x upgrade (CVE-2026-125120) has not yet been smoke-tested against DocumentDB. Remove this note once verified.
 
 
 
@@ -88,7 +90,7 @@ Example URI shape (also used in this repo’s DocumentDB restore docs):
 mongodb://username:password@host:port/?tls=true&tlsCAFile=/path/to/global-bundle.pem&retryWrites=false&authMechanism=SCRAM-SHA-1
 ```
 
-**Driver note:** Mongoose 9.8.0 ships with MongoDB Node driver 7.5.x. The backend still declares top-level `mongodb@^5.5.0` for `connect-mongo` sessions and migration scripts. Do not assume a single driver version for all Mongo clients in this process. Native drivers and Mongoose share `config.document_db_connection_string` (from `DOCDB_*`).
+**Driver note:** Mongoose 9.13.2 ships with MongoDB Node driver 7.9.x. The backend still declares top-level `mongodb@^5.5.0` for `connect-mongo` sessions and migration scripts. Do not assume a single driver version for all Mongo clients in this process. Native drivers and Mongoose share `config.document_db_connection_string` (from `DOCDB_*`).
 ```javascript
 await mongoose.connect(configuration.document_db_connection_string, {
   // Prefer putting retryWrites=false in the URI; options reinforce intent

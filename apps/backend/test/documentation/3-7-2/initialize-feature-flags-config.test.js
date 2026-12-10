@@ -1,3 +1,4 @@
+const { DEFAULT_FEATURE_FLAGS } = require("../../../constants/feature-flag-constants");
 const {
   executeInitializeFeatureFlagsConfig,
 } = require("../../../documentation/3-7-2/initialize-feature-flags-config");
@@ -34,11 +35,7 @@ describe("Initialize FEATURE_FLAGS Configuration Migration", () => {
     expect(mockConfigCollection.insertOne).toHaveBeenCalledWith({
       _id: "e428bb9c-aa35-4060-9148-a0c995c8d479",
       type: "FEATURE_FLAGS",
-      keys: {
-        isMaintenanceMode: false,
-        isChatBotEnabled: false,
-        isNetriasEnabled: false,
-      },
+      keys: { ...DEFAULT_FEATURE_FLAGS },
     });
     expect(result).toEqual({ success: true, created: true });
   });

@@ -1,6 +1,7 @@
 import { InMemoryCache } from "@apollo/client";
 import { MockedProvider, MockedResponse } from "@apollo/client/testing";
 
+import { DEFAULT_FEATURE_FLAGS, FEATURE_FLAG_KEYS, FeatureFlags } from "@/config/FeatureFlags";
 import { GET_FEATURE_FLAGS, Response as GetFeatureFlagsResp } from "@/graphql/getFeatureFlags";
 import { renderHook, waitFor } from "@/test-utils";
 import { Logger } from "@/utils/logger";
@@ -13,11 +14,15 @@ vi.mock("@/utils/logger", () => ({
   },
 }));
 
+const ALL_FLAGS_ON = Object.fromEntries(
+  FEATURE_FLAG_KEYS.map((key) => [key, true])
+) as FeatureFlags;
+
 const allFlagsOnMock: MockedResponse<GetFeatureFlagsResp> = {
   request: { query: GET_FEATURE_FLAGS },
   result: {
     data: {
-      getFeatureFlags: { isMaintenanceMode: true, isChatBotEnabled: true, isNetriasEnabled: true },
+      getFeatureFlags: ALL_FLAGS_ON,
     },
   },
 };
@@ -26,11 +31,7 @@ const onlyChatBotOnMock: MockedResponse<GetFeatureFlagsResp> = {
   request: { query: GET_FEATURE_FLAGS },
   result: {
     data: {
-      getFeatureFlags: {
-        isMaintenanceMode: false,
-        isChatBotEnabled: true,
-        isNetriasEnabled: false,
-      },
+      getFeatureFlags: { ...DEFAULT_FEATURE_FLAGS, isChatBotEnabled: true },
     },
   },
 };
@@ -67,7 +68,7 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
 
     expect(result.current).toEqual({
       status: "LOADING",
-      flags: { isMaintenanceMode: false, isChatBotEnabled: false, isNetriasEnabled: false },
+      flags: DEFAULT_FEATURE_FLAGS,
     });
   });
 
@@ -81,11 +82,7 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
     });
 
     await waitFor(() => expect(result.current.status).toBe("LOADED"));
-    expect(result.current.flags).toEqual({
-      isMaintenanceMode: true,
-      isChatBotEnabled: true,
-      isNetriasEnabled: true,
-    });
+    expect(result.current.flags).toEqual(ALL_FLAGS_ON);
   });
 
   it("should keep every flag off when the request fails", async () => {
@@ -98,11 +95,7 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
     });
 
     await waitFor(() => expect(result.current.status).toBe("ERROR"));
-    expect(result.current.flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(result.current.flags).toEqual(DEFAULT_FEATURE_FLAGS);
   });
 
   it("should turn every flag off when the request fails after flags were cached", async () => {
@@ -110,11 +103,7 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
     cache.writeQuery({
       query: GET_FEATURE_FLAGS,
       data: {
-        getFeatureFlags: {
-          isMaintenanceMode: true,
-          isChatBotEnabled: true,
-          isNetriasEnabled: true,
-        },
+        getFeatureFlags: ALL_FLAGS_ON,
       },
     });
 
@@ -127,11 +116,7 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
     });
 
     await waitFor(() => expect(result.current.status).toBe("ERROR"));
-    expect(result.current.flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(result.current.flags).toEqual(DEFAULT_FEATURE_FLAGS);
   });
 
   it("should keep every flag off when the API returns no flags", async () => {
@@ -144,11 +129,7 @@ describe("FeatureFlagsContext > useFeatureFlags", () => {
     });
 
     await waitFor(() => expect(result.current.status).toBe("ERROR"));
-    expect(result.current.flags).toEqual({
-      isMaintenanceMode: false,
-      isChatBotEnabled: false,
-      isNetriasEnabled: false,
-    });
+    expect(result.current.flags).toEqual(DEFAULT_FEATURE_FLAGS);
   });
 
   it("should log an error when the request fails", async () => {

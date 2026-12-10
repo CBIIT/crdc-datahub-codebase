@@ -7,7 +7,8 @@ from common.constants import MONGO_DB, SQS_NAME, DB, MODEL_FILE_DIR, SERVICE_TYP
     SERVICE_TYPES, DB, FILE_QUEUE, METADATA_QUEUE, STS_API_ALL_URL_V2, TIER, TIER_CONFIG, SERVICE_TYPE_EXPORT, EXPORTER_QUEUE,\
     DM_BUCKET_CONFIG_NAME, PROD_BUCKET_CONFIG_NAME, DATASYNC_ROLE_ARN_CONFIG , DATASYNC_ROLE_ARN_ENV, CONFIG_TYPE, \
     CONFIG_KEY, DATASYNC_LOG_ARN_ENV, DATASYNC_LOG_ARN_CONFIG, STS_RESOURCE_CONFIG_TYPE,\
-    STS_DATA_RESOURCE_CONFIG, STS_DUMP_CONFIG, STS_API_ALL_URL, STS_API_ONE_URL, STS_API_ONE_URL_V2
+    STS_DATA_RESOURCE_CONFIG, STS_DUMP_CONFIG, STS_API_ALL_URL, STS_API_ONE_URL, STS_API_ONE_URL_V2, \
+    MODEL_CONTENT_CONFIG_TYPE, MODEL_CONTENT_REPO_URL, MODEL_CONTENT_PATH
 from bento.common.utils import get_logger
 from common.utils import clean_up_key_value, get_exception_msg, load_message_config
 from common.mongo_dao import MongoDao
@@ -191,7 +192,7 @@ class Config():
             self.log.critical(f'Metadata models location is required!')
             return False
         # get env configuration from DB
-        env_vars = [TIER, LOADER_QUEUE, FILE_QUEUE, METADATA_QUEUE, EXPORTER_QUEUE, DM_BUCKET_NAME_ENV, DATASYNC_ROLE_ARN_ENV, DATASYNC_LOG_ARN_ENV, STS_RESOURCE_CONFIG_TYPE]
+        env_vars = [TIER, LOADER_QUEUE, FILE_QUEUE, METADATA_QUEUE, EXPORTER_QUEUE, DM_BUCKET_NAME_ENV, DATASYNC_ROLE_ARN_ENV, DATASYNC_LOG_ARN_ENV, STS_RESOURCE_CONFIG_TYPE, MODEL_CONTENT_CONFIG_TYPE]
         try:
             configs_in_db = self.mongodb_dao.get_configuration_by_ev_var(env_vars) 
             if configs_in_db is None or len(configs_in_db) == 0:
@@ -209,6 +210,13 @@ class Config():
                 return False
             else:
                 self.data[TIER_CONFIG] = tier
+
+            model_content = next((val[CONFIG_KEY] for val in configs_in_db if val[CONFIG_TYPE] == MODEL_CONTENT_CONFIG_TYPE), None) or {}
+            self.data[MODEL_CONTENT_REPO_URL] = model_content.get(MODEL_CONTENT_REPO_URL)
+            self.data[MODEL_CONTENT_PATH] = model_content.get(MODEL_CONTENT_PATH)
+            if self.data[SERVICE_TYPE] == SERVICE_TYPE_PV_PULLER and not (tier and self.data[MODEL_CONTENT_REPO_URL] and self.data[MODEL_CONTENT_PATH]):
+                self.log.critical(f'Tier and {MODEL_CONTENT_CONFIG_TYPE} ({MODEL_CONTENT_REPO_URL}, {MODEL_CONTENT_PATH}) are required for the PV puller!')
+                return False
 
             config_in_db = next(val[CONFIG_KEY] for val in configs_in_db if val[CONFIG_TYPE] == DM_BUCKET_NAME_ENV)
             dm_bucket = config_in_db[DM_BUCKET_CONFIG_NAME] if config_in_db and config_in_db.get(DM_BUCKET_CONFIG_NAME) else self.data.get(DM_BUCKET_CONFIG_NAME)
