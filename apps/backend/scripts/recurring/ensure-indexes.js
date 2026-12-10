@@ -1,10 +1,10 @@
 /**
  * Recurring: create DocumentDB indexes declared in INDEXES.
  * Awaits each createIndex so startup does not listen until the catalog is processed.
- * Idempotent: matches on index properties (keys and optional expireAfterSeconds), not name alone.
+ * Idempotent: matches on index properties (keys and optional expireAfterSeconds, unique), not name alone.
  * Same properties and same name: skip. Same properties, different name: warning and skip.
  * Planned name taken by an index with different keys: warning and create under a suffixed name.
- * Same name and keys with expireAfterSeconds mismatch: error, skip (no drop/recreate).
+ * Same name and keys with expireAfterSeconds or unique mismatch: error, skip (no drop/recreate).
  * createIndex errors are logged; remaining catalog entries still run.
  * Concurrent index builds and equivalent-index-exists errors refresh the cached index list
  * and retry that spec a limited number of times.
@@ -27,6 +27,8 @@ const {
   DATA_RECORDS_COLLECTION,
   DATA_SYNC_COLLECTION,
   LOG_COLLECTION,
+  MESSAGE_COLLECTION,
+  MESSAGE_READ_STATUS_COLLECTION,
 } = require("../../crdc-datahub-database-drivers/database-constants");
 
 const name = "Ensure DocumentDB indexes";
@@ -37,7 +39,7 @@ const ALLOCATE_INDEX_NAME_MAX_ATTEMPTS = 20;
 
 /**
  * Indexes to ensure. Add new entries here in a later change.
- * @type {{ collection: string, keys: object, name: string, expireAfterSeconds?: number }[]}
+ * @type {{ collection: string, keys: object, name: string, expireAfterSeconds?: number, unique?: boolean }[]}
  */
 const INDEXES = [
   {
@@ -182,6 +184,27 @@ const INDEXES = [
     keys: { eventType: 1, userEmail: 1, userIDP: 1, timestamp: -1 },
     name: "eventType_1_userEmail_1_userIDP_1_timestamp_-1",
   },
+  {
+    collection: MESSAGE_COLLECTION,
+    keys: { conversationType: 1, conversationID: 1, sequenceNumber: 1 },
+    name: "conversationType_1_conversationID_1_sequenceNumber_1",
+    unique: true,
+  },
+  {
+    collection: MESSAGE_READ_STATUS_COLLECTION,
+    keys: { userID: 1, conversationType: 1, conversationID: 1 },
+    name: "userID_1_conversationType_1_conversationID_1",
+  },
+  {
+    collection: MESSAGE_READ_STATUS_COLLECTION,
+    keys: { userID: 1, latestMessageAt: -1 },
+    name: "userID_1_latestMessageAt_-1",
+  },
+  {
+    collection: MESSAGE_READ_STATUS_COLLECTION,
+    keys: { conversationType: 1, conversationID: 1 },
+    name: "conversationType_1_conversationID_1",
+  },
 ];
 
 /**
@@ -194,17 +217,23 @@ function keysEqual(left, right) {
 }
 
 /**
- * True when an existing index matches the catalog spec (keys and optional TTL).
- * @param {{ keys: object, expireAfterSeconds?: number }} spec
- * @param {{ key: object, expireAfterSeconds?: number }} existingIndex
+ * True when an existing index matches the catalog spec (keys and optional TTL / unique).
+ * @param {{ keys: object, expireAfterSeconds?: number, unique?: boolean }} spec
+ * @param {{ key: object, expireAfterSeconds?: number, unique?: boolean }} existingIndex
  * @returns {boolean}
  */
 function indexPropertiesEqual(spec, existingIndex) {
   if (!keysEqual(spec.keys, existingIndex.key)) {
     return false;
   }
-  if (spec.expireAfterSeconds !== undefined) {
-    return existingIndex.expireAfterSeconds === spec.expireAfterSeconds;
+  if (
+    spec.expireAfterSeconds !== undefined &&
+    existingIndex.expireAfterSeconds !== spec.expireAfterSeconds
+  ) {
+    return false;
+  }
+  if (spec.unique !== undefined && Boolean(existingIndex.unique) !== spec.unique) {
+    return false;
   }
   return true;
 }
@@ -257,11 +286,11 @@ function specError(spec, detail) {
 
 /**
  * Creates catalog indexes when missing. Property-first idempotency: skips when an index with
- * the same keys (and TTL when declared) already exists; warns when only the name differs.
+ * the same keys (and TTL/unique when declared) already exists; warns when only the name differs.
  * Creates under a suffixed name when the planned name is taken by a different index.
  * The chosen create name is fixed for each catalog spec across in-progress createIndex retries.
  * After an already-exists error, the index list is refreshed and the create name is re-resolved.
- * expireAfterSeconds mismatch on the same name and keys is an error (no drop/recreate).
+ * expireAfterSeconds or unique mismatch on the same name and keys is an error (no drop/recreate).
  * Continues after createIndex errors and missing collections (does not create collections).
  * Concurrent builds and equivalent-index-exists errors refresh the index cache and retry.
  * @param {import('mongodb').Db} db
@@ -339,6 +368,22 @@ async function run(db) {
             continue;
           }
 
+          if (
+            byName &&
+            keysEqual(byName.key, spec.keys) &&
+            spec.unique !== undefined &&
+            Boolean(byName.unique) !== spec.unique
+          ) {
+            const detail =
+              `exists with different unique option ` +
+              `(catalog ${spec.unique}, existing ${Boolean(byName.unique)}); skipping`;
+            console.warn(`   ⚠️  ${spec.collection}.${spec.name} ${detail}`);
+            errors.push(specError(spec, detail));
+            skipped += 1;
+            resolved = true;
+            continue;
+          }
+
           try {
             if (pendingCreateIndexName === undefined) {
               pendingCreateIndexName = resolveCreateIndexName(spec, state.indexes);
@@ -363,11 +408,17 @@ async function run(db) {
           if (spec.expireAfterSeconds !== undefined) {
             createIndexOptions.expireAfterSeconds = spec.expireAfterSeconds;
           }
+          if (spec.unique !== undefined) {
+            createIndexOptions.unique = spec.unique;
+          }
           try {
             await state.collection.createIndex(spec.keys, createIndexOptions);
             const recorded = { name: createIndexName, key: spec.keys };
             if (spec.expireAfterSeconds !== undefined) {
               recorded.expireAfterSeconds = spec.expireAfterSeconds;
+            }
+            if (spec.unique !== undefined) {
+              recorded.unique = spec.unique;
             }
             state.indexes.push(recorded);
             created += 1;
