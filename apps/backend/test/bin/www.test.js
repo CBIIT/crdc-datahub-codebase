@@ -35,7 +35,7 @@ describe("bin/www.js startup", () => {
       set: jest.fn(),
     }));
 
-    jest.doMock("../../documentation/3-7-2/3-7-2-migration", () => ({
+    jest.doMock("../../scripts/startup-script-orchestrator", () => ({
       orchestrateMigration: mockOrchestrateMigration,
     }));
   });

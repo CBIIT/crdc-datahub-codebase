@@ -38,7 +38,6 @@ describe("Submission.listPotentialCollaborators", () => {
   let mockMetadataQueueName;
   let mockS3Service;
   let mockEmailParams;
-  let mockDataCommonsList;
   let mockSqsLoaderQueue;
   let mockQcResultsService;
   let mockUploaderCLIConfigs;
@@ -160,7 +159,6 @@ describe("Submission.listPotentialCollaborators", () => {
     mockMetadataQueueName = "test-queue";
     mockS3Service = {};
     mockEmailParams = {};
-    mockDataCommonsList = ["commons1", "commons2"];
     mockSqsLoaderQueue = "test-sqs-queue";
     mockQcResultsService = {};
     mockUploaderCLIConfigs = {};
@@ -192,7 +190,6 @@ describe("Submission.listPotentialCollaborators", () => {
       mockMetadataQueueName,
       mockS3Service,
       mockEmailParams,
-      mockDataCommonsList,
       mockSqsLoaderQueue,
       mockQcResultsService,
       mockUploaderCLIConfigs,

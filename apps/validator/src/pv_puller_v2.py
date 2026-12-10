@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 from bento.common.utils import get_logger
 from common.constants import STS_API_ALL_URL_V2, STS_API_ONE_URL_V2, \
-        PROPERTY_PERMISSIBLE_VALUES, STS_DATA_RESOURCE_CONFIG, STS_DATA_RESOURCE_API, DATA_COMMONS_LIST, KEY, PROPERTY, MODEL, VERSION, \
-        MODEL_CONTENT_REPO_URL, MODEL_CONTENT_PATH, TIER_CONFIG, CONFIG_TYPE
+        PROPERTY_PERMISSIBLE_VALUES, STS_DATA_RESOURCE_CONFIG, STS_DATA_RESOURCE_API, PROPERTY, MODEL, VERSION, \
+        MODEL_CONTENT_REPO_URL, MODEL_CONTENT_PATH, TIER_CONFIG
 from common.utils import get_exception_msg
 from common.api_client import APIInvoker
-from common.model_content_reader import fetch_hidden_models
+from common.model_content_reader import fetch_data_models
+from urllib.parse import quote
 import re
 
 MODEL_DEFS = "models"
@@ -27,7 +28,7 @@ def pull_pv_lists_v2(configs, mongo_dao):
     
     :param configs: Configuration settings for the puller.
     :param mongo_dao: Data access object for MongoDB operations.
-    :raises Exception: If the puller can't be initialized (e.g. the hidden models can't be fetched
+    :raises Exception: If the puller can't be initialized (e.g. the data models can't be fetched
         from content.json). The error is logged and re-raised so the process exits non-zero.
         Errors raised while pulling are logged and not re-raised.
     """
@@ -36,7 +37,7 @@ def pull_pv_lists_v2(configs, mongo_dao):
     # synonym_puller = SynonymPuller(configs, mongo_dao, api_client)
     
     try:
-        # PVPullerV2 fetches the hidden models from content.json on init
+        # PVPullerV2 fetches the data models from content.json on init
         pv_puller = PVPullerV2(configs, mongo_dao, api_client)
     except Exception as e:
         # Re-raise so the process exits non-zero and job monitoring/retries see the failed refresh
@@ -62,10 +63,8 @@ class PVPullerV2:
         self.mongo_dao = mongo_dao
         self.configs = configs
         self.api_client = api_client
-        hidden_models = fetch_hidden_models(self.configs[TIER_CONFIG], self.configs[MODEL_CONTENT_REPO_URL], self.configs[MODEL_CONTENT_PATH])
-        config_docs = self.mongo_dao.get_configuration_by_ev_var([DATA_COMMONS_LIST]) or []
-        data_commons = next((doc.get(KEY) for doc in config_docs if doc.get(CONFIG_TYPE) == DATA_COMMONS_LIST), None) or []
-        self.pv_models = [model for model in data_commons if model not in hidden_models]
+        self.pv_models = fetch_data_models(self.configs[TIER_CONFIG], self.configs[MODEL_CONTENT_REPO_URL], self.configs[MODEL_CONTENT_PATH])
+        self.log.info(f"PV models from content.json: {self.pv_models}")
         
     def pull_property_pv_synonym_concept_codes(self):
         """
@@ -113,7 +112,7 @@ def retrieveAllPropertyViaAPI(configs, pv_models, log, api_client=None):
     sts_api_url_list = []
     if len(pv_models) > 0:
         for pv_model in pv_models:
-            sts_api_url_list.append(f"{configs[STS_API_ALL_URL_V2]}/{pv_model}")
+            sts_api_url_list.append(f"{configs[STS_API_ALL_URL_V2]}/{quote(pv_model, safe='')}")
     else:
         raise Exception("No model configured for pulling property PVs.")
     log.info(f"Retrieving property from {sts_api_url_list}...")

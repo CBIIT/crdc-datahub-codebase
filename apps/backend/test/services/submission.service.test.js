@@ -214,7 +214,6 @@ describe("Submission Service - getSubmission", () => {
       "metadata-queue",
       mockS3Service,
       {}, // emailParams
-      ["test-commons"], // dataCommonsList
       "sqs-loader-queue",
       {}, // qcResultsService
       {}, // uploaderCLIConfigs
@@ -2103,11 +2102,12 @@ describe("Submission Service - listSubmissions", () => {
   let mockSubmissionDAO;
   let mockContext;
 
-  function createDataModelService(hiddenDataModels) {
+  function createDataModelService(allModels, hiddenDataModels) {
     const ActualDataModelService = jest.requireActual("../../services/data-model-service");
     const service = new ActualDataModelService(null, null);
+    service.allDataModels = allModels;
     service.hiddenDataModels = hiddenDataModels;
-    service.refreshHiddenModels = jest.fn().mockResolvedValue();
+    service.refreshDataModels = jest.fn().mockResolvedValue();
     return service;
   }
 
@@ -2148,7 +2148,6 @@ describe("Submission Service - listSubmissions", () => {
       "metadata-queue", // metadataQueueName
       {}, // s3Service
       {}, // emailParams
-      dataCommonsList,
       "sqs-loader-queue", // sqsLoaderQueue
       {}, // qcResultsService
       {}, // uploaderCLIConfigs
@@ -2162,7 +2161,10 @@ describe("Submission Service - listSubmissions", () => {
 
     // Override the submissionDAO with our mock
     submissionService.submissionDAO = mockSubmissionDAO;
-    submissionService.dataModelService = createDataModelService(hiddenDataCommonsList);
+    submissionService.dataModelService = createDataModelService(
+      dataCommonsList,
+      hiddenDataCommonsList
+    );
 
     // Mock _getUserScope to return ALL scope
     submissionService._getUserScope = jest
@@ -2217,7 +2219,6 @@ describe("Submission Service - listSubmissions", () => {
       "queue",
       {},
       {},
-      dataCommonsListNoHidden,
       "sqs",
       {},
       {},
@@ -2230,7 +2231,10 @@ describe("Submission Service - listSubmissions", () => {
       {}
     );
     serviceNoHidden.submissionDAO = mockSubmissionDAO;
-    serviceNoHidden.dataModelService = createDataModelService(emptyHiddenList);
+    serviceNoHidden.dataModelService = createDataModelService(
+      dataCommonsListNoHidden,
+      emptyHiddenList
+    );
     serviceNoHidden._getUserScope = jest
       .fn()
       .mockResolvedValue(createMockUserScope(false, true, false, false, false));
@@ -2262,7 +2266,6 @@ describe("Submission Service - listSubmissions", () => {
       "queue",
       {},
       {},
-      allDataCommons,
       "sqs",
       {},
       {},
@@ -2275,7 +2278,7 @@ describe("Submission Service - listSubmissions", () => {
       {}
     );
     serviceAllHidden.submissionDAO = mockSubmissionDAO;
-    serviceAllHidden.dataModelService = createDataModelService(allHidden);
+    serviceAllHidden.dataModelService = createDataModelService(allDataCommons, allHidden);
     serviceAllHidden._getUserScope = jest
       .fn()
       .mockResolvedValue(createMockUserScope(false, true, false, false, false));
@@ -2378,7 +2381,7 @@ describe("SubmissionService.listSubmissions hidden data models", () => {
       .mockResolvedValue(null);
   });
 
-  function mockSubmissionService(dataCommonsList, dataModelService, submissionDAO, userScope) {
+  function mockSubmissionService(dataModelService, submissionDAO, userScope) {
     const submissionService = new Submission(
       null,
       null,
@@ -2392,7 +2395,6 @@ describe("SubmissionService.listSubmissions hidden data models", () => {
       null,
       null,
       null,
-      dataCommonsList,
       null,
       null,
       null,
@@ -2413,15 +2415,17 @@ describe("SubmissionService.listSubmissions hidden data models", () => {
   }
 
   /**
-   * Builds a real DataModelService (the module is auto-mocked above) with a preset hidden models list.
+   * Builds a real DataModelService (the module is auto-mocked above) with preset data models and hidden models lists.
+   * @param {string[]} allModels All data models
    * @param {string[]} hiddenDataCommonsList Hidden data commons
    * @returns {DataModelService}
    */
-  function mockDataModelService(hiddenDataCommonsList) {
+  function mockDataModelService(allModels, hiddenDataCommonsList) {
     const ActualDataModelService = jest.requireActual("../../services/data-model-service");
     const service = new ActualDataModelService(null, null);
+    service.allDataModels = allModels;
     service.hiddenDataModels = hiddenDataCommonsList;
-    service.refreshHiddenModels = jest.fn().mockResolvedValue(null);
+    service.refreshDataModels = jest.fn().mockResolvedValue(null);
     return service;
   }
 
@@ -2442,13 +2446,8 @@ describe("SubmissionService.listSubmissions hidden data models", () => {
     async ({ dataCommonsList, hiddenDataCommonsList, expectedDataCommonsList }) => {
       const userScope = mockUserScope();
       const submissionDAO = mockSubmissionDAO();
-      const dataModelService = mockDataModelService(hiddenDataCommonsList);
-      const submissionService = mockSubmissionService(
-        dataCommonsList,
-        dataModelService,
-        submissionDAO,
-        userScope
-      );
+      const dataModelService = mockDataModelService(dataCommonsList, hiddenDataCommonsList);
+      const submissionService = mockSubmissionService(dataModelService, submissionDAO, userScope);
       await submissionService.listSubmissions(null, null);
       const calledDataCommons = submissionService.submissionDAO.listSubmissions.mock.calls[0][3];
       expect(calledDataCommons).toEqual(expectedDataCommonsList);

@@ -55,7 +55,6 @@ describe("Submission.updateBatch — stale file QC cleanup", () => {
       "metadata-queue",
       {},
       {},
-      [],
       "sqs-loader-queue",
       mockQcResultsService,
       {},

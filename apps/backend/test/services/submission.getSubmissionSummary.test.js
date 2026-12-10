@@ -28,7 +28,6 @@ describe("Submission.getSubmissionSummary", () => {
       "test-queue", // metadataQueueName
       {}, // s3Service
       {}, // emailParams
-      [], // dataCommonsList
       "test-loader-queue", // sqsLoaderQueue
       {}, // qcResultsService
       {}, // uploaderCLIConfigs

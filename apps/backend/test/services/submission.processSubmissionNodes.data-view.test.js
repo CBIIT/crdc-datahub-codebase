@@ -58,7 +58,6 @@ function buildSubmissionService() {
     "test-queue",
     {},
     {},
-    [],
     "test-loader",
     {},
     {},

@@ -13,8 +13,8 @@ Last Updated: 06 June 2023
    - [Creating a .env File](#creating-a-env-file)
  - [Running the CRDC DataHub Backend API](#running-the-crdc-datahub-backend-api)
  - [List of API Endpoints](#list-of-api-endpoints)
- - [DocumentDB + Mongoose Compatibility Reference](documentation/documentdb-mongoose-compatibility.md)
- - [Manual archive cleanup](documentation/archive-manual-cleanup.md)
+ - [DocumentDB + Mongoose Compatibility Reference](docs/documentdb-mongoose-compatibility.md)
+ - [Manual archive cleanup](docs/archive-manual-cleanup.md)
 
 ## Introduction
 
@@ -51,9 +51,8 @@ Environment variables can either be set in the runtime environment or specified 
  - **SCHEDULE_JOB**: Set a time expression to schedule a cron job
  - **SUBMISSION_DOC_URL**: Set the url for submission documentation
  - **DASHBOARD_SESSION_TIMEOUT**: Set the timeout for AWS QuickSight dashboard by default 30 minutes
- - **DATA_COMMONS_LIST**: JSON array of available data commons (e.g., ["CDS", "ICDC", "CTDC", "CCDI", "PSDC", "Test MDF", "Hidden Model"])
 
-**Hidden data models**: whether a data model is hidden is determined by the `isHidden` flag of that model in the model manifest (`content.json` in the `crdc-datahub-models` repo). The URL is built from the `MODEL_CONTENT` configuration document (`repo_url` and `content_path`) and the `TIER` configuration. The branch comes from `TIER` with non-alphanumerics removed and letters lowercased. The backend refuses to start if `TIER` or `MODEL_CONTENT` (`repo_url`, `content_path`) is missing. The same URL is used to load the data model manifest and model files, so the backend no longer uses the `MODEL_URL` override or a built-in default URL. Hidden models are excluded from `listSubmissions` filters and rejected by `createSubmission`. The manifest is cached for the `ttl_minutes` set in the `MODEL_CONTENT` configuration document (default 24 hours). The legacy `HIDDEN_MODELS` configuration document and environment variable are no longer read by the backend.
+**Hidden data models**: whether a data model is hidden is determined by the `isHidden` flag of that model in the model manifest (`content.json` in the `crdc-datahub-models` repo). The URL is built from the `MODEL_CONTENT` configuration document (`repo_url` and `content_path`) and the `TIER` configuration. The branch comes from `TIER` with non-alphanumerics removed and letters lowercased. The backend refuses to start if `TIER` or `MODEL_CONTENT` (`repo_url`, `content_path`) is missing. The same URL is used to load the data model manifest and model files, so the backend no longer uses the `MODEL_URL` override or a built-in default URL. Hidden models are excluded from `listSubmissions` filters and rejected by `createSubmission`. The manifest is cached for the `ttl_minutes` set in the `MODEL_CONTENT` configuration document (default 24 hours). The list of available data commons is derived from the keys of the model manifest (`content.json`) via `DataModelService.getDataModels()`. The legacy `DATA_COMMONS_LIST` configuration document is no longer read by the backend (the validator still reads it until its own ticket lands). The legacy `HIDDEN_MODELS` configuration document and environment variable are no longer read by the backend.
 
 ### Creating a .env File
 

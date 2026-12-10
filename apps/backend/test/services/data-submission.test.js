@@ -58,8 +58,7 @@ describe("Submission.getPendingPVs", () => {
       null,
       null, // dataRecordService, fetchDataModelInfo, awsService, metadataQueueName
       null,
-      null,
-      [], // s3Service, emailParams, dataCommonsList
+      null, // s3Service, emailParams
       null,
       null,
       null, // sqsLoaderQueue, qcResultsService, uploaderCLIConfigs
@@ -426,7 +425,6 @@ describe("Submission.getSubmission", () => {
       jest.fn(), // metadataQueueName
       mockS3Service, // s3Service
       { remindSubmissionDay: 30 }, // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       jest.fn(), // uploaderCLIConfigs
@@ -927,7 +925,6 @@ describe("Submission.createSubmission", () => {
       {}, // metadataQueueName
       {}, // s3Service
       {}, // emailParams
-      ["commonsA"], // dataCommonsList
       {}, // sqsLoaderQueue
       {}, // qcResultsService
       {}, // uploaderCLIConfigs
@@ -942,13 +939,11 @@ describe("Submission.createSubmission", () => {
     // Override the submissionDAO with our mock
     submissionService.submissionDAO = mockSubmissionDAO;
 
-    // Set up allowed data commons for validation
-    submissionService.allowedDataCommons = new Set(["commonsA"]);
-
-    // Use the real removeHiddenDataModels with a mocked refreshHiddenModels
+    // Use the real getDataModels with a mocked refreshDataModels
     submissionService.dataModelService = new DataModelService(null);
+    submissionService.dataModelService.allDataModels = ["commonsA"];
     submissionService.dataModelService.hiddenDataModels = [];
-    submissionService.dataModelService.refreshHiddenModels = jest.fn().mockResolvedValue();
+    submissionService.dataModelService.refreshDataModels = jest.fn().mockResolvedValue();
 
     // Mock user context
     mockContext = {
@@ -1149,8 +1144,8 @@ describe("Submission.createSubmission", () => {
     { name: "is null", dataModelService: null },
     { name: "is an empty object", dataModelService: {} },
     {
-      name: "has a non-function removeHiddenDataModels",
-      dataModelService: { removeHiddenDataModels: "not-a-function" },
+      name: "has a non-function getDataModels",
+      dataModelService: { getDataModels: "not-a-function" },
     },
   ])(
     "should log the cause and return an internal error when dataModelService $name",
@@ -1199,7 +1194,7 @@ describe("Submission.createSubmission", () => {
       expectedMessage: notAllowedMessage("commonsA", "(none available)"),
     },
   ])("should $name", async ({ hidden, dataCommons, expectedMessage }) => {
-    submissionService.allowedDataCommons = new Set(["commonsA", "commonsB"]);
+    submissionService.dataModelService.allDataModels = ["commonsA", "commonsB"];
     submissionService.dataModelService.hiddenDataModels = hidden;
 
     await expect(
@@ -1209,7 +1204,7 @@ describe("Submission.createSubmission", () => {
   });
 
   it("should still create a submission for a visible data commons when another is hidden", async () => {
-    submissionService.allowedDataCommons = new Set(["commonsA", "commonsB"]);
+    submissionService.dataModelService.allDataModels = ["commonsA", "commonsB"];
     submissionService.dataModelService.hiddenDataModels = ["commonsB"];
 
     await submissionService.createSubmission(mockParams, mockContext);
@@ -1661,7 +1656,6 @@ describe("Submission._remindPrimaryContactEmail", () => {
       {}, // metadataQueueName
       {}, // s3Service
       {}, // emailParams
-      ["commonsA"], // dataCommonsList
       {}, // sqsLoaderQueue
       {}, // qcResultsService
       {}, // uploaderCLIConfigs
@@ -1794,7 +1788,6 @@ describe("Submission._sendEmailsDeletedSubmissions", () => {
       {}, // metadataQueueName
       {}, // s3Service
       {}, // emailParams
-      ["commonsA"], // dataCommonsList
       {}, // sqsLoaderQueue
       {}, // qcResultsService
       {}, // uploaderCLIConfigs
@@ -1941,7 +1934,6 @@ describe("Submission.editSubmissionCollaborators", () => {
       jest.fn(), // metadataQueueName
       jest.fn(), // s3Service
       jest.fn(), // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       jest.fn(), // uploaderCLIConfigs
@@ -2370,7 +2362,6 @@ describe("Submission.submissionAction", () => {
       jest.fn(), // metadataQueueName
       jest.fn(), // s3Service
       jest.fn(), // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       jest.fn(), // uploaderCLIConfigs
@@ -2671,7 +2662,6 @@ describe("Submission.validateSubmission", () => {
       jest.fn(), // metadataQueueName
       jest.fn(), // s3Service
       jest.fn(), // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       jest.fn(), // uploaderCLIConfigs
@@ -3058,7 +3048,6 @@ describe("Submission.updateSubmissionInfo", () => {
       jest.fn(), // metadataQueueName
       jest.fn(), // s3Service
       jest.fn(), // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       jest.fn(), // uploaderCLIConfigs
@@ -3337,7 +3326,6 @@ describe("Submission.editSubmission", () => {
       jest.fn(), // metadataQueueName
       jest.fn(), // s3Service
       jest.fn(), // emailParams
-      [], // dataCommonsList
       jest.fn(), // sqsLoaderQueue
       jest.fn(), // qcResultsService
       jest.fn(), // uploaderCLIConfigs
@@ -3489,7 +3477,6 @@ describe("Submission._recordSubmissionValidation and _updateValidationStatus", (
       jest.fn(),
       jest.fn(),
       jest.fn(),
-      [],
       jest.fn(),
       jest.fn(),
       jest.fn(),
