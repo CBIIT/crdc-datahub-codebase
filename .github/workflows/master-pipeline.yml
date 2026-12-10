@@ -392,6 +392,28 @@ jobs:
           else:
               note = f" ({no_fix} CRITICAL/HIGH without a fix are accepted)" if no_fix else ""
               lines.append("## ✅ Result: PASSED" + note)
+          lines.append("")
+
+          # ---- Overall summary across all scanned images ----
+          scanned = [r for r in results.values() if r.get("report_available", True)]
+          tot = {k: sum(r.get(k, 0) for r in scanned) for k in ("critical", "high", "medium", "low")}
+          fix_c = sum(r.get("critical_fixable", 0) for r in scanned)
+          fix_h = sum(r.get("high_fixable", 0) for r in scanned)
+          lines.append("## Summary")
+          lines.append("")
+          lines.append(f"Images scanned: **{len(scanned)} of {len(SERVICES)}**. "
+                       "Counts are unique CVEs per image, added up across images.")
+          lines.append("")
+          lines.append("| Severity | Total | With a fix (blocking) | No fix (accepted) |")
+          lines.append("|---|---|---|---|")
+          lines.append(f"| Critical | {tot['critical']} | {fix_c} | {tot['critical'] - fix_c} |")
+          lines.append(f"| High | {tot['high']} | {fix_h} | {tot['high'] - fix_h} |")
+          lines.append(f"| Medium | {tot['medium']} | - | - |")
+          lines.append(f"| Low | {tot['low']} | - | - |")
+          lines.append("")
+          lines.append("## Per image")
+          lines.append("")
+
           lines.append("| Service | Critical | High | Fixable Critical/High | Medium | Low | Status |")
           lines.append("|---|---|---|---|---|---|---|")
           for row in rows:
@@ -578,6 +600,7 @@ jobs:
       - run: |
           echo "::error::Pipeline failed - see the failed job above."
           echo "### Pipeline failed :x:" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
   # Final job: Slack notification, always runs after everything else has finished
   notify-slack:
@@ -592,4 +615,4 @@ jobs:
         uses: act10ns/slack@87c73aef9f8838eb6feae81589a6b1487a4a9e08  # v1.6.0
         with:
           status: ${{ contains(needs.*.result, 'failure') && 'failure' || (contains(needs.*.result, 'cancelled') && 'cancelled' || 'success') }}
-          message: "Master CICD pipeline (${{ inputs.branch }}) image ${{ needs.build-images.outputs.image_tag || 'n/a' }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          #message: "Master CICD pipeline (${{ inputs.branch }}) image ${{ needs.build-images.outputs.image_tag || 'n/a' }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
