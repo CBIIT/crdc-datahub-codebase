@@ -101,4 +101,46 @@ describe("Message mongoose schema", () => {
     expect(error.errors["attachments.0.fileSizeBytes"]).toBeDefined();
     expect(error.errors["attachments.0.s3Key"]).toBeDefined();
   });
+
+  describe("attachment immutability", () => {
+    const replacement = [{ fileName: "evil.exe", fileSizeBytes: 1, s3Key: "evil" }];
+    let driverUpdateMany;
+    let driverFindOneAndUpdate;
+
+    beforeEach(() => {
+      driverUpdateMany = jest
+        .spyOn(MessageModel.collection, "updateMany")
+        .mockResolvedValue({ acknowledged: true, matchedCount: 0, modifiedCount: 0 });
+      driverFindOneAndUpdate = jest
+        .spyOn(MessageModel.collection, "findOneAndUpdate")
+        .mockResolvedValue(null);
+      jest.spyOn(MessageModel.collection, "findOne").mockResolvedValue(null);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("drops an updateMany that replaces the whole attachments array", async () => {
+      await MessageModel.updateMany({ _id: "m1" }, { $set: { attachments: replacement } });
+      expect(driverUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it("drops an updateMany that changes a nested attachment field", async () => {
+      await MessageModel.updateMany({ _id: "m1" }, { $set: { "attachments.0.s3Key": "evil" } });
+      expect(driverUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it("drops an update by id that replaces the whole attachments array", async () => {
+      await MessageModel.findByIdAndUpdate("m1", { $set: { attachments: replacement } }).lean();
+      expect(driverFindOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it("drops an update by id that changes a nested attachment field", async () => {
+      await MessageModel.findByIdAndUpdate("m1", {
+        $set: { "attachments.0.fileName": "evil" },
+      }).lean();
+      expect(driverFindOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
 });

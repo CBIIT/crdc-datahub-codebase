@@ -194,6 +194,7 @@ const INDEXES = [
     collection: MESSAGE_READ_STATUS_COLLECTION,
     keys: { userID: 1, conversationType: 1, conversationID: 1 },
     name: "userID_1_conversationType_1_conversationID_1",
+    unique: true,
   },
   {
     collection: MESSAGE_READ_STATUS_COLLECTION,

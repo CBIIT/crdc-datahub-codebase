@@ -12,18 +12,22 @@ const messageAttachmentSchema = new mongoose.Schema({
   _id: {
     type: String,
     default: () => uuidv4(),
+    immutable: true,
   },
   fileName: {
     type: String,
     required: true,
+    immutable: true,
   },
   fileSizeBytes: {
     type: Number,
     required: true,
+    immutable: true,
   },
   s3Key: {
     type: String,
     required: true,
+    immutable: true,
   },
 });
 
@@ -71,6 +75,7 @@ const messageSchema = new mongoose.Schema(
     attachments: {
       type: [messageAttachmentSchema],
       default: undefined,
+      immutable: true,
     },
   },
   {
