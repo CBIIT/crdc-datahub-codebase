@@ -11,12 +11,8 @@ on:
         description: Branch to test, build and deploy (must have the workflow files)
         required: true
         default: dev
-      trivy_scan:
-        description: Run Trivy scan inside build-all
-        type: boolean
-        default: false
-      twistlock_scan:
-        description: Run Twistlock scan inside build-all (fails on CRITICAL/HIGH)
+      grype_scan:
+        description: Run the Grype scan job after the build (fails on CRITICAL/HIGH that have a fix)
         type: boolean
         default: true
       uploadcliversion_image:
@@ -39,7 +35,7 @@ env:
   DEVOPS_REF: ""
   KATALON_REF: ""
 
-# Every job below starts with the same "Generate GitHub App token" step.
+# Every dispatching job below starts with the same "Generate GitHub App token" step.
 # Tokens expire after 1 hour, so each job mints its own fresh one.
 # Required secrets: APP_CLIENT_ID, APP_PRIVATE_KEY
 # The GitHub App must be installed on all three repos with
@@ -96,15 +92,16 @@ jobs:
           permission-contents: read
           permission-checks: read
 
+      # build-all's own scans are always off here: the master runs Grype in the
+      # grype-scan / grype-report jobs below, which only fail on fixable findings
+      # (build-all's built-in summary would fail on ANY critical/high).
       - name: Run build-all.yml
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" build-all.yml "$BRANCH" \
             trivy_scan=false \
-            twistlock_scan=false                                                                               
-            #trivy_scan=${{ inputs.trivy_scan }} \
-            #twistlock_scan=${{ inputs.twistlock_scan }}
+            twistlock_scan=false
 
       # build-all pushes a git tag "<branch>.<n>" and uses it as the image tag,
       # but a dispatched workflow can't return outputs, so read the newest tag.
@@ -130,16 +127,14 @@ jobs:
           echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
   # ──────────────────────────────────────────────
-  # Twistlock scan: pulls each image pushed by build-all from ECR and scans it
-  # (same runner group, environment, AWS role and twistcli steps as build-all.yml)
+  # Grype scan: pulls each image pushed by build-all from ECR and scans it
+  # (same environment and AWS role as build-all.yml)
   # ──────────────────────────────────────────────
-  twistlock-scan:
-    name: Twistlock scan - ${{ matrix.name }}
-    if: ${{ inputs.twistlock_scan }}
+  grype-scan:
+    name: Grype scan - ${{ matrix.name }}
+    if: ${{ inputs.grype_scan }}
     needs: build-images
-    runs-on:
-      group: cbiit-global-runners
-      labels: [nonprod-org-runner]
+    runs-on: ubuntu-latest
     environment: build
     permissions:
       contents: read
@@ -147,9 +142,6 @@ jobs:
     env:
       IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
       REGION: "us-east-1"
-      TWISTLOCK_URL: "https://twistlock.nci.nih.gov"
-      TWISTLOCK_PATH: "/opt/twistlock/twistcli"
-      TWISTLOCK_SECRET_ID: "prod/twistlock"
     strategy:
       fail-fast: false   # scan every image even if one fails
       matrix:
@@ -177,9 +169,6 @@ jobs:
     steps:
       - name: Set image name
         run: |
-          uname -a
-          cat /etc/os-release
-          systemctl status docker
           echo "IMAGE_NAME=${{ secrets.AWS_ECR_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}" >> $GITHUB_ENV
 
       - name: Configure AWS credentials (OIDC)
@@ -187,31 +176,6 @@ jobs:
         with:
           aws-region: ${{ secrets.AWS_REGION }}
           role-to-assume: ${{ secrets.AWS_BUILD_ROLE_TO_ASSUME }}
-
-      - name: Load Twistlock credentials from AWS Secrets Manager
-        run: |
-          set -Eeuo pipefail
-
-          SECRET_JSON=$(aws secretsmanager get-secret-value \
-            --region "$REGION" \
-            --secret-id "$TWISTLOCK_SECRET_ID" \
-            --query SecretString \
-            --output text)
-          export SECRET_JSON
-
-          TWISTLOCK_USERNAME=$(python3 -c 'import json, os; print(json.loads(os.environ["SECRET_JSON"])["username"])')
-          TWISTLOCK_PASSWORD=$(python3 -c 'import json, os; print(json.loads(os.environ["SECRET_JSON"])["password"])')
-
-          test -n "$TWISTLOCK_USERNAME"
-          test -n "$TWISTLOCK_PASSWORD"
-
-          echo "::add-mask::$TWISTLOCK_USERNAME"
-          echo "::add-mask::$TWISTLOCK_PASSWORD"
-
-          {
-            echo "TWISTLOCK_USERNAME=$TWISTLOCK_USERNAME"
-            echo "TWISTLOCK_PASSWORD=$TWISTLOCK_PASSWORD"
-          } >> "$GITHUB_ENV"
 
       - name: Login to Amazon ECR
         run: |
@@ -223,214 +187,107 @@ jobs:
           echo "Pulling: $IMAGE_NAME"
           docker pull $IMAGE_NAME
 
-      - name: Download Twistlock CLI (twistcli) to runner
-        run: |
-          set -Eeuo pipefail
+      # fail-build is false and only-fixed is not set on purpose: the pass/fail decision
+      # (fixable CRITICAL/HIGH only) is made by the grype-report job, and unfixable
+      # findings must still appear in the report as "accepted".
+      - name: Run Grype vulnerability scanner
+        id: grype-scan
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          severity-cutoff: medium
+          fail-build: false
+          output-format: json
 
-          TWISTLOCK_PATH="${RUNNER_TEMP}/twistcli"
-
-          curl --fail --silent --show-error --location -u "${TWISTLOCK_USERNAME}:${TWISTLOCK_PASSWORD}" --output "${TWISTLOCK_PATH}" "${TWISTLOCK_URL}/api/v1/util/twistcli"
-          test -s "${TWISTLOCK_PATH}"
-          chmod 0755 "${TWISTLOCK_PATH}"
-
-          echo "TWISTLOCK_PATH=${TWISTLOCK_PATH}" >> "$GITHUB_ENV"
-
-          echo "Downloaded TwistCLI:"
-          ls -lh "${TWISTLOCK_PATH}"
-          "${TWISTLOCK_PATH}" --version
-
-          docker image prune --all --force --filter "until=24h"
-
-          df -h
-          docker system df
-
-      - name: Run Twistlock Scan
-        run: |
-          set -uo pipefail
-          SCAN_LOG="scan-output-${{ matrix.name }}.log"
-          SCAN_JSON="scan-${{ matrix.name }}.json"
-
-          set +e
-          echo "========================================"
-          echo "Scanning: $IMAGE_NAME"
-          echo "========================================"
-          ${TWISTLOCK_PATH} images scan \
-            --address "${TWISTLOCK_URL}" \
-            --user "${TWISTLOCK_USERNAME}" \
-            --password "${TWISTLOCK_PASSWORD}" \
-            --output-file "$SCAN_JSON" \
-            "$IMAGE_NAME" \
-            2>&1 | tee "$SCAN_LOG"
-
-          SCAN_EXIT_CODE=${PIPESTATUS[0]}
-          set -e
-
-          echo "TwistCLI exit code: $SCAN_EXIT_CODE"
-
-          # Pass/fail is decided by the twistlock-report job (fixable CRITICAL/HIGH only), so a
-          # non-zero twistcli exit (console policy) must not fail this job when a report exists.
-          if [ -s "$SCAN_JSON" ]; then
-            echo "Scan report produced; pass/fail is decided by the report job."
-            exit 0
-          fi
-          echo "::error::No scan report produced (twistcli exit code $SCAN_EXIT_CODE)"
-          exit 1
-
-      # Writes result-<name>.json: counts per severity plus, for each finding, whether a fix exists
-      - name: Format scan results
+      # Writes result-<name>.json: counts per severity plus, for each finding, the fix versions
+      - name: Create Grype result summary
         if: always()
+        env:
+          GRYPE_JSON: ${{ steps.grype-scan.outputs.json }}
         run: |
-          python3 - "scan-${{ matrix.name }}.json" "${{ matrix.name }}" << 'PYEOF'
+          python3 - "$GRYPE_JSON" "${{ matrix.name }}" << 'PYEOF'
           import json
           import os
-          import re
           import sys
 
-          scan_file, image_label = sys.argv[1], sys.argv[2]
-          image_name = os.environ.get("IMAGE_NAME", "")
-          result_file = f"result-{image_label}.json"
+          scan_file, service = sys.argv[1], sys.argv[2]
+          image = os.environ.get("IMAGE_NAME", "")
+          result_file = f"result-{service}.json"
 
-
-          def write_result(result):
-              with open(result_file, "w") as out:
-                  json.dump(result, out, indent=2)
-
+          SEV = {"critical": "critical", "high": "high", "medium": "medium", "low": "low"}
+          cves = {k: set() for k in SEV}
+          fixable = {"critical": set(), "high": set()}
+          findings = {}
 
           try:
               with open(scan_file) as f:
                   data = json.load(f)
-          except Exception as e:
-              print(f"Could not read/parse {scan_file}: {e}")
-              write_result({
-                  "scanner": "Twistlock", "service": image_label, "image": image_name,
-                  "critical": 0, "high": 0, "medium": 0, "low": 0,
-                  "critical_fixable": 0, "high_fixable": 0, "findings": [],
-                  "has_critical_or_high": False, "has_fixable_critical_or_high": False,
-                  "report_available": False,
-              })
+          except Exception as error:
+              print(f"Could not read/parse scan output '{scan_file}': {error}")
+              result = {"scanner": "Grype", "service": service, "image": image, "critical": 0, "high": 0,
+                        "medium": 0, "low": 0, "critical_fixable": 0, "high_fixable": 0, "findings": [],
+                        "has_critical_or_high": False, "has_fixable_critical_or_high": False,
+                        "report_available": False}
+              with open(result_file, "w") as f:
+                  json.dump(result, f, indent=2)
               sys.exit(0)
 
+          for m in data.get("matches") or []:
+              v = m.get("vulnerability") or {}
+              art = m.get("artifact") or {}
+              sev = str(v.get("severity") or "unknown").lower()
+              cve = str(v.get("id") or "").strip()
+              fix = v.get("fix") or {}
+              versions = [str(x) for x in (fix.get("versions") or []) if x]
+              is_fixable = bool(versions) or str(fix.get("state") or "").lower() == "fixed"
+              if sev in cves and cve:
+                  cves[sev].add(cve)
+              if sev in fixable and cve and is_fixable:
+                  fixable[sev].add(cve)
+              key = (str(art.get("name") or ""), cve, sev.upper(), str(art.get("version") or ""))
+              findings[key] = {"library": key[0], "cve": cve, "severity": key[2], "installed": key[3],
+                               "fixed": ", ".join(versions), "fixable": is_fixable}
 
-          def fixed_version(v):
-              """Version that contains the fix, or '' when no fix is available."""
-              explicit = str(v.get("fixedVersion") or "").strip()
-              if explicit:
-                  return explicit
-              m = re.match(r"\s*fixed in\s+(.+)", str(v.get("status") or ""), re.I)
-              return m.group(1).strip() if m else ""
-
-
-          def is_fixable(v):
-              if fixed_version(v):
-                  return True
-              status = str(v.get("status") or "").strip().lower()
-              if status:  # explicit status wins: "fixed in x" is fixable, "affected"/"deferred" is not
-                  return status.startswith("fixed")
-              return bool(v.get("fixDate"))  # no status text: fall back to the vendor fix date
-
-
-          results = data if isinstance(data, list) else data.get("results", [data])
-
-          rows = []
-          sev_counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
-          fixable_counts = {"critical": 0, "high": 0}
-
-          for result in results:
-              for v in result.get("vulnerabilities") or []:
-                  sev = (v.get("severity") or "unknown").lower()
-                  fixable = is_fixable(v)
-                  if sev in sev_counts:
-                      sev_counts[sev] += 1
-                  if sev in fixable_counts and fixable:
-                      fixable_counts[sev] += 1
-                  rows.append({
-                      "package": v.get("packageName", v.get("id", "")),
-                      "cve": v.get("cve") or v.get("id", ""),
-                      "severity": (v.get("severity") or "").upper(),
-                      "status": v.get("status", "fixed" if fixable else "affected"),
-                      "installed": v.get("packageVersion", ""),
-                      "fixed": fixed_version(v) or ("fix available" if fixable else "not fixed"),
-                      "fixable": fixable,
-                  })
-
-          total = len(rows)
-          summary = (f"Total: {total} (CRITICAL: {sev_counts['critical']}, HIGH: {sev_counts['high']}, "
-                     f"MEDIUM: {sev_counts['medium']}, LOW: {sev_counts['low']}; "
-                     f"fixable CRITICAL/HIGH: {fixable_counts['critical'] + fixable_counts['high']})")
-
+          rows = sorted(findings.values(), key=lambda r: (r["severity"], r["cve"], r["library"]))
+          counts = {k: len(v) for k, v in cves.items()}
           print("=" * 100)
-          print(f"Twistlock Scan Results: {image_label}")
-          print("=" * 100)
-          print(summary)
-          print()
+          print(f"Grype Scan Results: {service}")
+          print(f"Total: {len(rows)} findings (CRITICAL: {counts['critical']}, HIGH: {counts['high']}, "
+                f"MEDIUM: {counts['medium']}, LOW: {counts['low']}; fixable CRITICAL/HIGH: "
+                f"{len(fixable['critical']) + len(fixable['high'])})")
+          for r in rows:
+              if r["severity"] in ("CRITICAL", "HIGH"):
+                  print(f"  {r['severity']:<8} {r['cve']:<22} {r['library']:<28} {r['installed']:<16} fixed: {r['fixed'] or '-'}")
 
-          if not rows:
-              print("No vulnerabilities found.")
-          else:
-              cols = ["package", "cve", "severity", "status", "installed", "fixed"]
-              headers = ["Library", "Vulnerability", "Severity", "Status", "Installed Version", "Fixed Version"]
-              widths = [max(len(h), max((len(str(r[c])) for r in rows), default=0)) for h, c in zip(headers, cols)]
-
-              def line(char="-"):
-                  return "+" + "+".join(char * (w + 2) for w in widths) + "+"
-
-              def fmt_row(vals):
-                  return "| " + " | ".join(str(v).ljust(w) for v, w in zip(vals, widths)) + " |"
-
-              print(line())
-              print(fmt_row(headers))
-              print(line())
-              for r in rows:
-                  print(fmt_row([r[c] for c in cols]))
-              print(line())
-
-          with open(f"scan-table-{image_label}.txt", "w") as out:
-              out.write(summary + "\n")
-
-          findings = [
-              {
-                  "library": str(r["package"]).strip(),
-                  "cve": str(r["cve"]).strip(),
-                  "severity": str(r["severity"]).strip(),
-                  "installed": str(r["installed"]).strip(),
-                  "fixed": "" if r["fixed"] in ("not fixed", "fix available") else str(r["fixed"]).strip(),
-                  "fixable": r["fixable"],
-              }
-              for r in rows
-          ]
-
-          write_result({
-              "scanner": "Twistlock",
-              "service": image_label,
-              "image": image_name,
-              **sev_counts,
-              "critical_fixable": fixable_counts["critical"],
-              "high_fixable": fixable_counts["high"],
-              "findings": findings,
-              "has_critical_or_high": sev_counts["critical"] > 0 or sev_counts["high"] > 0,
-              "has_fixable_critical_or_high": fixable_counts["critical"] > 0 or fixable_counts["high"] > 0,
+          result = {
+              "scanner": "Grype", "service": service, "image": image, **counts,
+              "critical_fixable": len(fixable["critical"]), "high_fixable": len(fixable["high"]),
+              "findings": rows,
+              "has_critical_or_high": counts["critical"] > 0 or counts["high"] > 0,
+              "has_fixable_critical_or_high": bool(fixable["critical"] or fixable["high"]),
               "report_available": True,
-          })
-          print(f"Result written to {result_file}")
+          }
+          with open(result_file, "w") as f:
+              json.dump(result, f, indent=2)
           PYEOF
 
       - name: Upload per-image result summary
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: twistlock-result-${{ matrix.name }}
+          name: grype-result-${{ matrix.name }}
           path: result-${{ matrix.name }}.json
           retention-days: 2
 
   # ──────────────────────────────────────────────
-  # Twistlock report + gate
+  # Grype report + gate
   #   FAIL    : CRITICAL/HIGH findings that have a fix (or a missing scan report)
   #   PROCEED : CRITICAL/HIGH findings with no fix are listed as accepted
   # ──────────────────────────────────────────────
-  twistlock-report:
-    name: Twistlock report
-    needs: [build-images, twistlock-scan]
-    if: ${{ always() && needs.twistlock-scan.result != 'skipped' }}
+  grype-report:
+    name: Grype report
+    needs: [build-images, grype-scan]
+    if: ${{ always() && needs.grype-scan.result != 'skipped' }}
     runs-on: ubuntu-latest
     env:
       IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
@@ -438,15 +295,15 @@ jobs:
     steps:
       # continue-on-error: if every scan leg failed there is nothing to download, and the
       # report step then flags each image as "NO REPORT" instead of this step erroring
-      - name: Download Twistlock per-image result summaries
+      - name: Download Grype per-image result summaries
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          pattern: twistlock-result-*
-          path: twistlock-results
+          pattern: grype-result-*
+          path: grype-results
           merge-multiple: true
 
-      - name: Build Twistlock report and evaluate pass/fail
+      - name: Build Grype report and evaluate pass/fail
         run: |
           python3 - << 'PYEOF'
           import csv
@@ -454,13 +311,13 @@ jobs:
           import json
           import os
 
-          # Keep in sync with the twistlock-scan matrix
+          # Keep in sync with the grype-scan matrix
           SERVICES = [
               "authn", "backend", "frontend", "chatbot-backend", "essential-validation",
               "export-validation", "file-validation", "metadata-validation", "pv-puller",
               "file-integrity",
           ]
-          OUT_DIR = "twistlock-report"
+          OUT_DIR = "grype-report"
           SUMMARY_LIMIT = 900_000  # GitHub caps a step summary at 1 MiB
           os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -470,7 +327,7 @@ jobs:
 
 
           results = {}
-          for path in sorted(glob.glob("twistlock-results/*.json")):
+          for path in sorted(glob.glob("grype-results/*.json")):
               try:
                   with open(path) as f:
                       data = json.load(f)
@@ -507,7 +364,7 @@ jobs:
           failed = blocking > 0 or bool(missing)
 
           # ---- CSV with every finding (including medium/low) --------------------------
-          with open(os.path.join(OUT_DIR, "twistlock-findings.csv"), "w", newline="") as fh:
+          with open(os.path.join(OUT_DIR, "grype-findings.csv"), "w", newline="") as fh:
               writer = csv.writer(fh)
               writer.writerow(["service", "severity", "cve", "library", "installed", "fixed", "fixable", "action"])
               for f in findings:
@@ -515,7 +372,7 @@ jobs:
                                    f.get("installed"), f.get("fixed"), f.get("fixable"), f["action"]])
 
           # ---- Markdown report ---------------------------------------------------------
-          lines = ["# Twistlock Scan Report", ""]
+          lines = ["# Grype Scan Report", ""]
           lines.append(f"- Branch: `{os.environ.get('BRANCH', '-')}`")
           lines.append(f"- Image tag: `{os.environ.get('IMAGE_TAG', '-')}`")
           if os.environ.get("RUN_URL"):
@@ -557,16 +414,16 @@ jobs:
                       f["action"], f["service"], f.get("severity"), f.get("cve"),
                       f.get("library"), f.get("installed"), f.get("fixed"))) + " |")
               lines.append("")
-          lines.append("Medium/low findings and the full list are in `twistlock-findings.csv` (artifact `twistlock-security-report`).")
+          lines.append("Medium/low findings and the full list are in `grype-findings.csv` (artifact `grype-security-report`).")
 
           report = "\n".join(lines) + "\n"
-          with open(os.path.join(OUT_DIR, "twistlock-report.md"), "w") as fh:
+          with open(os.path.join(OUT_DIR, "grype-report.md"), "w") as fh:
               fh.write(report)
 
           summary = report
           if len(summary) > SUMMARY_LIMIT:
               summary = summary[:summary.rfind("\n", 0, SUMMARY_LIMIT)] + \
-                  "\n\n_Report truncated - download artifact `twistlock-security-report` for the full list._\n"
+                  "\n\n_Report truncated - download artifact `grype-security-report` for the full list._\n"
           print(summary)
           with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as fh:
               fh.write(summary)
@@ -574,7 +431,7 @@ jobs:
           if blocking:
               print(f"::error::{blocking} CRITICAL/HIGH vulnerabilities have a fix available")
           if missing:
-              print("::error::Missing Twistlock report for: " + ", ".join(missing))
+              print("::error::Missing Grype report for: " + ", ".join(missing))
           if no_fix:
               print(f"::warning::{no_fix} CRITICAL/HIGH vulnerabilities have no fix available (accepted, not blocking)")
 
@@ -582,23 +439,28 @@ jobs:
               fh.write(f"BLOCKING_FINDINGS={'true' if failed else 'false'}\n")
           PYEOF
 
-      - name: Upload Twistlock report
+      - name: Upload Grype report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: twistlock-security-report
-          path: twistlock-report/
+          name: grype-security-report
+          path: grype-report/
           retention-days: 30
 
       - name: Fail if fixable CRITICAL/HIGH vulnerabilities are found or a scan report is missing
         if: env.BLOCKING_FINDINGS == 'true'
         run: |
-          echo "Failing pipeline: CRITICAL/HIGH vulnerabilities with a fix were found, or a Twistlock report is missing."
-          echo "See the Twistlock report in the job summary and the twistlock-security-report artifact."
+          echo "Failing pipeline: CRITICAL/HIGH vulnerabilities with a fix were found, or a Grype report is missing."
+          echo "See the Grype report in the job summary and the grype-security-report artifact."
           exit 1
+
   deploy:
     name: Deploy (dev)
-    needs: build-images
+    # Runs when the build succeeded and the Grype gate passed (or Grype was switched off)
+    # Waits for ALL Grype scan legs AND the report/gate job to finish.
+    # Deploys only if the scans and the gate succeeded (or Grype was switched off).
+    needs: [build-images, grype-scan, grype-report]
+    if: ${{ !cancelled() && needs.build-images.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.grype-scan.result) && contains(fromJSON('["success","skipped"]'), needs.grype-report.result) }}
     runs-on: ubuntu-latest
     env:
       IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
@@ -621,27 +483,17 @@ jobs:
           permission-contents: read
           permission-checks: read
 
-      # Sequential on purpose: both runs read/write s3 versions/versions.<tag>.yaml
       - name: Run manual-deploy.yml (dev)
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          #for tier in dev dev2; do
-            #EXTRA=()
-            #[ -n "$UPLOADCLI" ] && EXTRA+=("uploadcliversion_image=$UPLOADCLI")
-            #bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
-              #environment=$tier \
-              #release_image="$IMAGE_TAG" \
-              #cdk_command=deploy \
-              #"${EXTRA[@]}"
-          #done
           EXTRA=()
           if [ -n "$UPLOADCLI" ]; then EXTRA+=("uploadcliversion_image=$UPLOADCLI"); fi
           bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
             environment=dev \
             release_image="$IMAGE_TAG" \
             cdk_command=deploy \
-            "${EXTRA[@]}" 
+            "${EXTRA[@]}"
 
   acceptance-test:
     name: Run acceptance tests (Katalon, dev)
@@ -669,8 +521,6 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: bash .github/scripts/dispatch-and-wait.sh "$KATALON_REPO" crdc-dh-dev-katalon-test.yml "$KATALON_REF"
-
-  # TODO: CVE scan job goes here later (build-all can already run Trivy/Twistlock)
 
   create-release:
     name: Create release tag
@@ -701,9 +551,10 @@ jobs:
           bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" create-release.yml "$DEVOPS_REF" \
             release_image=${{ needs.build-images.outputs.image_tag }}
 
+  # Terminal "Successful" node: runs when nothing failed (the Grype jobs may be skipped)
   successful:
     name: Successful
-    needs: [unit-test, build-images, twistlock-scan, twistlock-report, deploy, acceptance-test, create-release]
+    needs: [unit-test, build-images, grype-scan, grype-report, deploy, acceptance-test, create-release]
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     env:
@@ -721,10 +572,24 @@ jobs:
   report-failure:
     name: Failed
     if: failure()
-    #needs: [unit-test, build-images, deploy, acceptance-test, create-release]
-    needs: [unit-test, build-images, twistlock-scan, twistlock-report, deploy, acceptance-test, create-release]
+    needs: [unit-test, build-images, grype-scan, grype-report, deploy, acceptance-test, create-release]
     runs-on: ubuntu-latest
     steps:
       - run: |
           echo "::error::Pipeline failed - see the failed job above."
           echo "### Pipeline failed :x:" >> "$GITHUB_STEP_SUMMARY"
+
+  # Final job: Slack notification, always runs after everything else has finished
+  notify-slack:
+    name: Slack Notification
+    if: ${{ always() }}
+    needs: [unit-test, build-images, grype-scan, grype-report, deploy, acceptance-test, create-release, successful, report-failure]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Slack Notification
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        uses: act10ns/slack@87c73aef9f8838eb6feae81589a6b1487a4a9e08  # v1.6.0
+        with:
+          status: ${{ contains(needs.*.result, 'failure') && 'failure' || (contains(needs.*.result, 'cancelled') && 'cancelled' || 'success') }}
+          message: "Master CICD pipeline (${{ inputs.branch }}) image ${{ needs.build-images.outputs.image_tag || 'n/a' }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
