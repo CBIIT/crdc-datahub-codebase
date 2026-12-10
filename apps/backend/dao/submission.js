@@ -265,7 +265,7 @@ class SubmissionDAO extends MongooseGenericDAO {
         }
 
         // Sorting on a nested path is remapped to a flat, lowercased key; see
-        // documentation/documentdb-literal-dotted-keys.md
+        // docs/documentdb-literal-dotted-keys.md
         const pagination = new MongoPagination(first, offset, joinedSortKey, params?.sortDirection);
         return [
             { $match: filterConditions },

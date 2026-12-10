@@ -3162,7 +3162,7 @@ class Submission {
       const retainedSubs = [];
       // Accepted 2026-11-04: a later Metadata and Data Files submission can overwrite a
       // shared per-study destination object during retention, and this job cannot detect
-      // it. See documentation/archive-manual-cleanup.md.
+      // it. See docs/archive-manual-cleanup.md.
       // archive related data and delete files in s3
       for (const sub of archiveSubs) {
         try {
