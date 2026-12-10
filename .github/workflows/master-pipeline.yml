@@ -413,7 +413,6 @@ jobs:
           lines.append("")
           lines.append("## Per image")
           lines.append("")
-
           lines.append("| Service | Critical | High | Fixable Critical/High | Medium | Low | Status |")
           lines.append("|---|---|---|---|---|---|---|")
           for row in rows:
