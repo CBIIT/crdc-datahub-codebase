@@ -1,23 +1,24 @@
 const ERROR = require("../../constants/error-constants");
+const DataModelService = require("../../services/data-model-service");
 const { PropertyPVService } = require("../../services/property-pv-service");
 const { replaceErrorString } = require("../../utility/string-util");
 
 describe("PropertyPVService.retrievePVsByPropertyName", () => {
   let service;
-  let configurationService;
+  let dataModelService;
   let propertyPVDAO;
   let context;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    configurationService = { findByType: jest.fn() };
+    dataModelService = { getDataModels: jest.fn() };
     propertyPVDAO = { findByPropertiesVersionAndModel: jest.fn() };
-    service = new PropertyPVService(configurationService, propertyPVDAO);
+    service = new PropertyPVService(dataModelService, propertyPVDAO);
     context = { userInfo: { _id: "u1" } };
   });
 
-  it("throws an error when the provided model is not in the DATA_COMMONS_LIST", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC", "CTDC"] });
+  it("throws an error when the provided model is not in the data models list", async () => {
+    dataModelService.getDataModels.mockResolvedValue(["ICDC", "CTDC"]);
     await expect(
       service.retrievePVsByPropertyName(
         { propertyNames: ["p"], model: "CDS", version: "1" },
@@ -34,7 +35,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("does not require an authenticated session", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
 
     await expect(
@@ -45,7 +46,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("queries with exact model string passed in", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["CDS", "ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["CDS", "ICDC"]);
     const doc = {
       id: "doc1",
       property: "study_id",
@@ -69,7 +70,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("accepts GC when GC is listed and searches for model GC", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["GC", "ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["GC", "ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
 
     await service.retrievePVsByPropertyName(
@@ -81,7 +82,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("returns [] when DAO finds no documents", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
 
     const result = await service.retrievePVsByPropertyName(
@@ -93,7 +94,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("returns [] for empty propertyNames list without calling DAO", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
 
     const result = await service.retrievePVsByPropertyName(
       { propertyNames: [], model: "ICDC", version: "1" },
@@ -105,7 +106,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("returns only hits in first-occurrence order for unique names", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     const b = {
       id: "b",
       property: "b",
@@ -136,7 +137,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("dedupes duplicate property names before querying", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     const doc = {
       id: "1",
       property: "x",
@@ -162,17 +163,17 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
         context
       )
     ).rejects.toThrow(ERROR.RETRIEVE_PVS_INVALID_MODEL);
-    expect(configurationService.findByType).not.toHaveBeenCalled();
+    expect(dataModelService.getDataModels).not.toHaveBeenCalled();
   });
 
-  it("throws for invalid propertyNames before config lookup", async () => {
+  it("throws for invalid propertyNames before data models lookup", async () => {
     await expect(
       service.retrievePVsByPropertyName(
         { propertyNames: [""], model: "ICDC", version: "1" },
         context
       )
     ).rejects.toThrow(ERROR.RETRIEVE_PVS_INVALID_PROPERTY_NAME);
-    expect(configurationService.findByType).not.toHaveBeenCalled();
+    expect(dataModelService.getDataModels).not.toHaveBeenCalled();
   });
 
   it("throws when propertyNames is not an array", async () => {
@@ -182,7 +183,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
         context
       )
     ).rejects.toThrow(ERROR.RETRIEVE_PVS_INVALID_PROPERTY_NAME);
-    expect(configurationService.findByType).not.toHaveBeenCalled();
+    expect(dataModelService.getDataModels).not.toHaveBeenCalled();
   });
 
   it("throws when propertyNames exceeds the maximum list length", async () => {
@@ -193,11 +194,11 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
         context
       )
     ).rejects.toThrow(ERROR.RETRIEVE_PVS_TOO_MANY_PROPERTY_NAMES);
-    expect(configurationService.findByType).not.toHaveBeenCalled();
+    expect(dataModelService.getDataModels).not.toHaveBeenCalled();
   });
 
   it("accepts propertyNames at the maximum list length", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
     const names = Array.from({ length: 500 }, (_, i) => `p${i}`);
 
@@ -209,18 +210,18 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
     expect(propertyPVDAO.findByPropertiesVersionAndModel).toHaveBeenCalledWith(names, "1", "ICDC");
   });
 
-  it("throws for whitespace-only version before config lookup", async () => {
+  it("throws for whitespace-only version before data models lookup", async () => {
     await expect(
       service.retrievePVsByPropertyName(
         { propertyNames: ["p"], model: "ICDC", version: "   " },
         context
       )
     ).rejects.toThrow(ERROR.RETRIEVE_PVS_INVALID_VERSION);
-    expect(configurationService.findByType).not.toHaveBeenCalled();
+    expect(dataModelService.getDataModels).not.toHaveBeenCalled();
   });
 
   it("uses trimmed model in the not-allowed error message", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     await expect(
       service.retrievePVsByPropertyName(
         { propertyNames: ["p"], model: "  CDS  ", version: "1" },
@@ -236,7 +237,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("extracts x.y.z from version for the DAO when embedded in a prefix", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
 
     await service.retrievePVsByPropertyName(
@@ -252,7 +253,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("extracts first x.y.z from version when surrounded by other text", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
 
     await service.retrievePVsByPropertyName(
@@ -268,7 +269,7 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
   });
 
   it("falls back to trimmed version when no semver triple is present", async () => {
-    configurationService.findByType.mockResolvedValue({ key: ["ICDC"] });
+    dataModelService.getDataModels.mockResolvedValue(["ICDC"]);
     propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
 
     await service.retrievePVsByPropertyName(
@@ -280,6 +281,24 @@ describe("PropertyPVService.retrievePVsByPropertyName", () => {
       ["p"],
       "1.0",
       "ICDC"
+    );
+  });
+
+  it("accepts a hidden model", async () => {
+    const realDataModelService = new DataModelService(null, null);
+    realDataModelService.allDataModels = ["ICDC", "HIDDEN"];
+    realDataModelService.hiddenDataModels = ["HIDDEN"];
+    realDataModelService.refreshDataModels = jest.fn().mockResolvedValue();
+    const svc = new PropertyPVService(realDataModelService, propertyPVDAO);
+    propertyPVDAO.findByPropertiesVersionAndModel.mockResolvedValue([]);
+
+    await expect(
+      svc.retrievePVsByPropertyName({ propertyNames: ["p"], model: "HIDDEN", version: "1" })
+    ).resolves.toEqual([]);
+    expect(propertyPVDAO.findByPropertiesVersionAndModel).toHaveBeenCalledWith(
+      ["p"],
+      "1",
+      "HIDDEN"
     );
   });
 });

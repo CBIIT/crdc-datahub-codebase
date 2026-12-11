@@ -34,7 +34,6 @@ describe("Submission._notifyConfigurationChange", () => {
       null, // metadataQueueName
       null, // s3Service
       { url: "https://test.com" }, // emailParams
-      [], // dataCommonsList
       null, // sqsLoaderQueue
       null, // qcResultsService
       null, // uploaderCLIConfigs

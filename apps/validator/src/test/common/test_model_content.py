@@ -1,7 +1,7 @@
 import pytest
 import requests
 from unittest.mock import patch
-from common.model_content_reader import fetch_hidden_models, fetch_model_content
+from common.model_content_reader import fetch_data_models, fetch_model_content
 
 # Constants
 MOCK_CONTENT = {
@@ -19,10 +19,10 @@ MOCK_CONTENT = {
     },
 }
 
-EXPECTED_HIDDEN_MODELS = ['model-b', 'model-d']
+EXPECTED_DATA_MODELS = ['model-a', 'model-c']
 
 # Successful fetch test cases
-fetch_test_cases = [
+data_models_test_cases = [
     {
         'name': 'base case',
         'tier': 'dev',
@@ -30,7 +30,7 @@ fetch_test_cases = [
         'content_path': 'cache/content.json',
         'expected_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models/refs/heads/dev/cache/content.json',
         'mock_content': MOCK_CONTENT,
-        'expected_hidden_models': EXPECTED_HIDDEN_MODELS,
+        'expected_data_models': EXPECTED_DATA_MODELS,
     },
     {
         'name': 'no hidden models',
@@ -46,7 +46,7 @@ fetch_test_cases = [
                 'isHidden': False,
             },
         },
-        'expected_hidden_models': [],
+        'expected_data_models': ['model-a', 'model-b'],
     },
     {
         'name': 'formatted tier',
@@ -55,7 +55,7 @@ fetch_test_cases = [
         'content_path': 'cache/content.json',
         'expected_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models/refs/heads/dev2/cache/content.json',
         'mock_content': MOCK_CONTENT,
-        'expected_hidden_models': EXPECTED_HIDDEN_MODELS,
+        'expected_data_models': EXPECTED_DATA_MODELS,
     },
     {
         'name': 'tier with non-alphanumeric characters',
@@ -64,7 +64,7 @@ fetch_test_cases = [
         'content_path': 'cache/content.json',
         'expected_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models/refs/heads/dev2/cache/content.json',
         'mock_content': MOCK_CONTENT,
-        'expected_hidden_models': EXPECTED_HIDDEN_MODELS,
+        'expected_data_models': EXPECTED_DATA_MODELS,
     },
     {
         'name': 'model without isHidden is not hidden',
@@ -77,7 +77,7 @@ fetch_test_cases = [
             'model-b': None,
             'model-c': {'isHidden': True},
         },
-        'expected_hidden_models': ['model-c'],
+        'expected_data_models': ['model-a'],
     },
     {
         'name': 'non-boolean isHidden is not hidden',
@@ -90,17 +90,69 @@ fetch_test_cases = [
             'model-b': {'isHidden': 1},
             'model-c': {'isHidden': True},
         },
-        'expected_hidden_models': ['model-c'],
-    }
+        'expected_data_models': ['model-a', 'model-b'],
+    },
+    {
+        'name': 'include_hidden returns all models',
+        'tier': 'dev',
+        'repo_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models',
+        'content_path': 'cache/content.json',
+        'expected_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models/refs/heads/dev/cache/content.json',
+        'mock_content': MOCK_CONTENT,
+        'include_hidden': True,
+        'expected_data_models': ['model-a', 'model-b', 'model-c', 'model-d'],
+    },
+    {
+        'name': 'non-object entries ignored',
+        'tier': 'dev',
+        'repo_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models',
+        'content_path': 'cache/content.json',
+        'expected_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models/refs/heads/dev/cache/content.json',
+        'mock_content': {
+            'model-a': {},
+            'version': '1.0',
+            'list': [],
+        },
+        'expected_data_models': ['model-a'],
+    },
+    {
+        'name': 'all hidden returns empty list',
+        'tier': 'dev',
+        'repo_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models',
+        'content_path': 'cache/content.json',
+        'expected_url': 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models/refs/heads/dev/cache/content.json',
+        'mock_content': {
+            'a': {'isHidden': True},
+        },
+        'expected_data_models': [],
+    },
 ]
 
 
-@pytest.mark.parametrize('case', fetch_test_cases, ids=lambda case: case.get('name'))
+@pytest.mark.parametrize('case', data_models_test_cases, ids=lambda case: case.get('name'))
 @patch('common.model_content_reader.fetch_model_content')
-def test_fetch_hidden_models(mock_fetch, case):
+def test_fetch_data_models(mock_fetch, case):
     mock_fetch.return_value = case.get('mock_content')
-    assert(fetch_hidden_models(case.get('tier'), case.get('repo_url'), case.get('content_path')) == case.get('expected_hidden_models'))
+    result = fetch_data_models(
+        case.get('tier'),
+        case.get('repo_url'),
+        case.get('content_path'),
+        include_hidden=case.get('include_hidden', False),
+    )
+    assert result == case.get('expected_data_models')
     mock_fetch.assert_called_once_with(case.get('expected_url'))
+
+
+@pytest.mark.parametrize(
+    'mock_content',
+    [{}, {'a': 1, 'b': 'x'}],
+    ids=['empty object', 'no object-valued entries'],
+)
+@patch('common.model_content_reader.fetch_model_content')
+def test_fetch_data_models_no_model_definitions(mock_fetch, mock_content):
+    mock_fetch.return_value = mock_content
+    with pytest.raises(ValueError, match='no model definitions found'):
+        fetch_data_models('dev', 'https://raw.githubusercontent.com/CBIIT/crdc-datahub-models', 'cache/content.json')
 
 
 # Empty input parameter test cases
@@ -135,7 +187,7 @@ invalid_input_test_cases = [
 @pytest.mark.parametrize('case', invalid_input_test_cases, ids=lambda case: case.get('name'))
 def test_invalid_input(case):
     with pytest.raises(ValueError):
-        fetch_hidden_models(case.get('tier'), case.get('repo_url'), case.get('content_path'))
+        fetch_data_models(case.get('tier'), case.get('repo_url'), case.get('content_path'))
 
 
 # Invalid input type test cases
@@ -169,7 +221,7 @@ invalid_input_type_test_cases = [
 @pytest.mark.parametrize('case', invalid_input_type_test_cases, ids=lambda case: case.get('name'))
 def test_invalid_input_type(case):
     with pytest.raises(TypeError):
-        fetch_hidden_models(case.get('tier'), case.get('repo_url'), case.get('content_path'))
+        fetch_data_models(case.get('tier'), case.get('repo_url'), case.get('content_path'))
 
 
 # fetch_model_content tests

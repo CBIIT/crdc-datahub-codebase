@@ -34,7 +34,6 @@ const METADATA_QUEUE = "METADATA_QUEUE";
 const FILE_QUEUE = "FILE_QUEUE";
 const EXPORTER_QUEUE = "EXPORTER_QUEUE";
 const SUBMISSION_GUIDE_URL = "SUBMISSION_GUIDE_URL";
-const DATA_COMMONS_LIST = "DATA_COMMONS_LIST";
 const COMPLETED_RETENTION_DAYS = "COMPLETED_RETENTION_DAYS";
 const INACTIVE_SUBMISSION_DAYS_DELETE = "INACTIVE_SUBMISSION_DAYS_DELETE";
 const DASHBOARD_SESSION_TIMEOUT = "DASHBOARD_SESSION_TIMEOUT";
@@ -280,7 +279,6 @@ const config = {
     const metadataQueueConf = await configurationService.findByType(METADATA_QUEUE);
     const exporterQueueConf = await configurationService.findByType(EXPORTER_QUEUE);
     // SUBMISSION
-    const dataCommonsListConf = await configurationService.findByType(DATA_COMMONS_LIST);
     const listS3Buckets = await configurationService.findByType(LIST_OF_S3_BUCKETS);
     const submissionBucketConf = listS3Buckets?.[SUBMISSION_BUCKET];
     const metadataBuckets = await configurationService.findManyByType(METADATA_BUCKET);
@@ -335,11 +333,6 @@ const config = {
       email_content_refresh_seconds: getEmailContentRefreshSeconds(),
       // uploader configuration file template
       uploaderCLIConfigs: readUploaderCLIConfigTemplate(),
-      dataCommonsList:
-        dataCommonsListConf?.key ||
-        (process.env.DATA_COMMONS_LIST
-          ? JSON.parse(process.env.DATA_COMMONS_LIST)
-          : ["CDS", "ICDC", "CTDC", "CCDI", "PSDC", "Test MDF", "Hidden Model"]),
       inactive_submission_days:
         inactiveSubmissionDaysConf || process.env.INACTIVE_SUBMISSION_DAYS_DELETE || 120,
       completed_submission_days:

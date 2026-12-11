@@ -48,7 +48,6 @@ describe("Submission.downloadDCFManifest", () => {
       "meta-queue",
       mockS3Service,
       {},
-      [],
       {},
       "loader-queue",
       {},

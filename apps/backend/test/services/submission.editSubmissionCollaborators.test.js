@@ -40,7 +40,6 @@ describe("Submission.editSubmissionCollaborators", () => {
   let mockMetadataQueueName;
   let mockS3Service;
   let mockEmailParams;
-  let mockDataCommonsList;
   let mockSqsLoaderQueue;
   let mockQcResultsService;
   let mockUploaderCLIConfigs;
@@ -113,7 +112,6 @@ describe("Submission.editSubmissionCollaborators", () => {
     mockMetadataQueueName = "test-queue";
     mockS3Service = {};
     mockEmailParams = {};
-    mockDataCommonsList = ["commons1", "commons2"];
     mockSqsLoaderQueue = {};
     mockQcResultsService = {};
     mockUploaderCLIConfigs = {};
@@ -141,7 +139,6 @@ describe("Submission.editSubmissionCollaborators", () => {
       mockMetadataQueueName,
       mockS3Service,
       mockEmailParams,
-      mockDataCommonsList,
       mockSqsLoaderQueue,
       mockQcResultsService,
       mockUploaderCLIConfigs,

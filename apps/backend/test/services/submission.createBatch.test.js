@@ -79,7 +79,6 @@ describe("Submission Service - createBatch with Status Change to In Progress", (
       null, // metadataQueueName
       null, // s3Service
       null, // emailParams
-      [], // dataCommonsList
       null, // sqsLoaderQueue
       null, // qcResultsService
       null, // uploaderCLIConfigs

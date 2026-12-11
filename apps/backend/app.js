@@ -281,7 +281,6 @@ const runDeactivateInactiveUsers = async (
         config.export_queue,
         s3Service,
         emailParams,
-        config.dataCommonsList,
         config.sqs_loader_queue,
         qcResultsService,
         config.uploaderCLIConfigs,
