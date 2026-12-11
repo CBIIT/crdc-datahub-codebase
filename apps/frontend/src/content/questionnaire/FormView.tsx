@@ -1,6 +1,7 @@
 import { useQuery } from "@apollo/client";
 import { LoadingButton } from "@mui/lab";
 import {
+  Button,
   Checkbox,
   CheckboxProps,
   Container,
@@ -23,7 +24,9 @@ import ChevronLeft from "../../assets/icons/chevron_left.svg?react";
 import ChevronRight from "../../assets/icons/chevron_right.svg?react";
 import CancelApplicationButton from "../../components/CancelApplicationButton";
 import { Status as AuthStatus, useAuthContext } from "../../components/Contexts/AuthContext";
+import { useFeatureFlag } from "../../components/Contexts/FeatureFlagsContext";
 import { Status as FormStatus, useFormContext } from "../../components/Contexts/FormContext";
+import GenericDialog from "../../components/GenericDialog";
 import PageBanner from "../../components/PageBanner";
 import ProgressBar from "../../components/ProgressBar/ProgressBar";
 import ReviewFormDialog from "../../components/Questionnaire/ReviewFormDialog";
@@ -203,6 +206,9 @@ const FormView: FC<Props> = ({ section }: Props) => {
   } = useFormContext();
   const { user, status: authStatus } = useAuthContext();
   const { formMode, readOnlyInputs } = useFormMode();
+  const isSRFInquireWithoutCommentEnabled = useFeatureFlag(
+    "isSRFInquireWithoutCommentEnabled_4007"
+  );
 
   const [activeSection, setActiveSection] = useState<SectionKey>(
     validateSection(section) ? section : "A"
@@ -212,6 +218,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
   const [openApproveDialog, setOpenApproveDialog] = useState<boolean>(false);
   const [openInquireDialog, setOpenInquireDialog] = useState<boolean>(false);
   const [openRejectDialog, setOpenRejectDialog] = useState<boolean>(false);
+  const [isReturningRequest, setIsReturningRequest] = useState<boolean>(false);
   const [pendingModelChange, setPendingModelChange] = useState<boolean>(false);
   const [pendingImageDeIdentification, setPendingImageDeIdentification] = useState<boolean>(false);
   const [allSectionsComplete, setAllSectionsComplete] = useState<boolean>(false);
@@ -354,7 +361,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
    *
    * @returns {Promise<boolean>} true if the inquire submission was successful, false otherwise
    */
-  const submitInquireForm = async (reviewComment: string): Promise<string | boolean> => {
+  const submitInquireForm = async (reviewComment?: string): Promise<string | boolean> => {
     if (formMode !== "Review") {
       return false;
     }
@@ -374,6 +381,15 @@ const FormView: FC<Props> = ({ section }: Props) => {
     }
     setOpenInquireDialog(false);
     return res;
+  };
+
+  /**
+   * Move the form to Inquired without a review comment.
+   */
+  const handleConfirmReturnRequest = async (): Promise<void> => {
+    setIsReturningRequest(true);
+    await submitInquireForm();
+    setIsReturningRequest(false);
   };
 
   /**
@@ -883,7 +899,9 @@ const FormView: FC<Props> = ({ section }: Props) => {
                     size="large"
                     onClick={handleInquireForm}
                   >
-                    Request Additional Information
+                    {isSRFInquireWithoutCommentEnabled
+                      ? "Return request to user"
+                      : "Request Additional Information"}
                   </StyledLoadingButton>
                 </>
               )}
@@ -949,14 +967,46 @@ const FormView: FC<Props> = ({ section }: Props) => {
           />
         </Stack>
       </ReviewFormDialog>
-      <ReviewFormDialog
-        open={openInquireDialog}
-        header="Request Additional Changes"
-        confirmText="Confirm to move to Inquired"
-        onCancel={handleCloseInquireFormDialog}
-        onSubmit={(reviewComment) => submitInquireForm(reviewComment)}
-        loading={status === FormStatus.SUBMITTING}
-      />
+      {isSRFInquireWithoutCommentEnabled ? (
+        <GenericDialog
+          open={openInquireDialog}
+          onClose={(_event, reason) => {
+            if (reason !== "backdropClick") {
+              handleCloseInquireFormDialog();
+            }
+          }}
+          title="Return request to user"
+          message="Are you sure you want to move this submission request to Inquired and return it to the user?"
+          actions={
+            <>
+              <Button
+                data-testid="return-request-dialog-cancel-button"
+                onClick={handleCloseInquireFormDialog}
+                disabled={isReturningRequest || status === FormStatus.SUBMITTING}
+              >
+                Cancel
+              </Button>
+              <LoadingButton
+                data-testid="return-request-dialog-confirm-button"
+                onClick={handleConfirmReturnRequest}
+                disabled={isReturningRequest || status === FormStatus.SUBMITTING}
+                loading={isReturningRequest || status === FormStatus.SUBMITTING}
+              >
+                Confirm
+              </LoadingButton>
+            </>
+          }
+        />
+      ) : (
+        <ReviewFormDialog
+          open={openInquireDialog}
+          header="Request Additional Changes"
+          confirmText="Confirm to move to Inquired"
+          onCancel={handleCloseInquireFormDialog}
+          onSubmit={(reviewComment) => submitInquireForm(reviewComment)}
+          loading={status === FormStatus.SUBMITTING}
+        />
+      )}
       <ReviewFormDialog
         open={openRejectDialog}
         header="Reject Submission Request"
