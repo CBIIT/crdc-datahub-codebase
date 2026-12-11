@@ -43,7 +43,6 @@ describe("Submission DataSync resolvers", () => {
       "queue",
       {},
       {},
-      [],
       "loader-queue",
       {},
       {},

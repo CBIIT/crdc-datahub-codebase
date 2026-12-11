@@ -97,7 +97,7 @@ class SubmissionDAO extends MongooseGenericDAO {
      * @param {number} [params.first] Number of results to return (pagination)
      * @param {number} [params.offset] Number of results to skip (pagination)
      * @param {string} [params.sortDirection] Sort direction ('asc' or 'desc')
-     * @param {Array<string>} dataCommonsList Array of all non-hidden data commons from configuration
+     * @param {Array<string>} dataCommonsList Array of all non-hidden data commons from content.json via DataModelService.getDataModels()
      * @returns {Promise<Object>} Object containing submissions, total count, and aggregation data
      * @throws {Error} When database query fails or validation errors occur
      */
@@ -265,7 +265,7 @@ class SubmissionDAO extends MongooseGenericDAO {
         }
 
         // Sorting on a nested path is remapped to a flat, lowercased key; see
-        // documentation/documentdb-literal-dotted-keys.md
+        // docs/documentdb-literal-dotted-keys.md
         const pagination = new MongoPagination(first, offset, joinedSortKey, params?.sortDirection);
         return [
             { $match: filterConditions },
