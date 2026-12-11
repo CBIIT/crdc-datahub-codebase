@@ -10,6 +10,11 @@ import {
   Status as AuthStatus,
 } from "@/components/Contexts/AuthContext";
 import {
+  FeatureFlagsContext,
+  FeatureFlagsCtxState,
+} from "@/components/Contexts/FeatureFlagsContext";
+import { NetriasUrlProvider } from "@/components/Contexts/NetriasUrlContext";
+import {
   Context as SearchParamsContext,
   LastSearchParams,
 } from "@/components/Contexts/SearchParamsContext";
@@ -18,6 +23,7 @@ import {
   SubmissionCtxState,
   SubmissionCtxStatus,
 } from "@/components/Contexts/SubmissionContext";
+import { DEFAULT_FEATURE_FLAGS, FeatureFlags } from "@/config/FeatureFlags";
 import { authCtxStateFactory } from "@/factories/auth/AuthCtxStateFactory";
 import { userFactory } from "@/factories/auth/UserFactory";
 import { submissionCtxStateFactory } from "@/factories/submission/SubmissionContextFactory";
@@ -136,6 +142,7 @@ vi.mock("./SubmittedData", () => ({
 }));
 
 type MockParentProps = {
+  flags?: Partial<FeatureFlags>;
   mocks?: MockedResponse[];
   authCtx?: Partial<AuthContextState>;
   submissionCtx?: Partial<SubmissionCtxState>;
@@ -144,12 +151,18 @@ type MockParentProps = {
 };
 
 const MockParent = ({
+  flags = {},
   mocks = [],
   authCtx = {},
   submissionCtx = {},
   lastSearchParams = { "/data-submissions": "?page=2" },
   children,
 }: MockParentProps) => {
+  const featureFlagsCtxValue = useMemo<FeatureFlagsCtxState>(
+    () => ({ status: "LOADED", flags: { ...DEFAULT_FEATURE_FLAGS, ...flags } }),
+    [flags]
+  );
+
   const authCtxValue: AuthContextState = authCtxStateFactory.build({
     status: AuthStatus.LOADED,
     isLoggedIn: true,
@@ -190,13 +203,17 @@ const MockParent = ({
   return (
     <TestRouter>
       <MockedProvider mocks={mocks} addTypename={false}>
-        <AuthContext.Provider value={authCtxValue}>
-          <SearchParamsContext.Provider value={searchParamsCtxValue}>
-            <SubmissionContext.Provider value={submissionCtxValue}>
-              {children}
-            </SubmissionContext.Provider>
-          </SearchParamsContext.Provider>
-        </AuthContext.Provider>
+        <FeatureFlagsContext.Provider value={featureFlagsCtxValue}>
+          <NetriasUrlProvider>
+            <AuthContext.Provider value={authCtxValue}>
+              <SearchParamsContext.Provider value={searchParamsCtxValue}>
+                <SubmissionContext.Provider value={submissionCtxValue}>
+                  {children}
+                </SubmissionContext.Provider>
+              </SearchParamsContext.Provider>
+            </AuthContext.Provider>
+          </NetriasUrlProvider>
+        </FeatureFlagsContext.Provider>
       </MockedProvider>
     </TestRouter>
   );
