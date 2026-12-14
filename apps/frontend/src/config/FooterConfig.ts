@@ -3,13 +3,7 @@ import instagramIcon from "../assets/footer/Instgram_Logo.svg";
 import linkedInIcon from "../assets/footer/LinkedIn_Logo.svg";
 import twitterIcon from "../assets/footer/Twitter_Logo.svg";
 import youtubeIcon from "../assets/footer/Youtube_Logo.svg";
-
-/**
- * The placeholder in a footer item's text that is replaced with the release version.
- *
- * @see useFooterLinks
- */
-export const FOOTER_VERSION_TOKEN = "{version}";
+import { parseReleaseVersion } from "../utils";
 
 const FooterConfig: FooterConfiguration = {
   footerLogoImage:
@@ -76,7 +70,7 @@ const FooterConfig: FooterConfiguration = {
           link: "/release-notes",
         },
         {
-          text: `Current Version: ${FOOTER_VERSION_TOKEN}`,
+          text: `Current Version: ${parseReleaseVersion()}`,
         },
       ],
     },

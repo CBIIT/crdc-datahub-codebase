@@ -2,19 +2,19 @@ import type { LazyQueryExecFunction } from "@apollo/client";
 
 import env from "../env";
 
-import { buildStaticContentUrl } from "./envUtils";
+import { buildReleaseNotesUrl } from "./envUtils";
 import { Logger } from "./logger";
 
 /**
  * A utility function to fetch the release notes document from GitHub.
  *
- * @see Utilizes {@link buildStaticContentUrl} to build the URL to fetch the release notes document.
+ * @see Utilizes {@link buildReleaseNotesUrl} to build the URL to fetch the release notes document.
  * @param signal An optional AbortSignal to cancel the fetch request
  * @returns The release notes document as a string
  * @throws An error if the fetch request fails
  */
 export const fetchReleaseNotes = async (signal?: AbortSignal): Promise<string> => {
-  const url: string = buildStaticContentUrl("content/release-notes.md");
+  const url: string = buildReleaseNotesUrl();
   const response = await fetch(url, { method: "GET", cache: "no-cache", signal });
   if (!response.ok || response.status !== 200) {
     throw new Error(`Failed to fetch release notes: HTTP Error ${response.status}`);
