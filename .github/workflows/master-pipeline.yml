@@ -1,10 +1,12 @@
 name: Master CICD Pipeline (dev)
-run-name: "Master CICD pipeline – ${{ inputs.branch }}"
+run-name: "Master CICD pipeline – ${{ inputs.branch || github.ref_name }}"
 
 permissions:
   contents: read
 
 on:
+  push:
+    branches: [new-cicd-workflow]
   workflow_dispatch:
     inputs:
       branch:
@@ -12,13 +14,16 @@ on:
         required: true
         default: dev
       grype_scan:
-        description: Run the Grype scan job after the build (fails on CRITICAL/HIGH that have a fix)
+        description: Run the Grype scan job after the acceptance tests (fails on CRITICAL/HIGH that have a fix). Pushes always scan.
         type: boolean
         default: true
       uploadcliversion_image:
         description: Optional upload CLI version for manual-deploy (blank = keep current)
         required: false
         default: ""
+
+# Flow: unit tests -> build -> deploy -> acceptance tests -> Grype scan/gate -> release tag
+# Any failing stage stops the pipeline and goes to "Failed".
 
 # Only one master run at a time (the image tag lookup and the shared
 # versions.<tag>.yaml in S3 are not safe against overlapping runs)
@@ -27,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BRANCH: ${{ inputs.branch }}
+  BRANCH: ${{ inputs.branch || github.ref_name }}
   CODEBASE_REPO: CBIIT/crdc-datahub-codebase
   DEVOPS_REPO: CBIIT/crdc-datahub-monorepo-devops
   KATALON_REPO: CBIIT/ctos-ghr-katalon-test
@@ -126,14 +131,81 @@ jobs:
           echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
+  deploy:
+    name: Deploy (dev)
+    # Runs after a successful build (default success() check)
+    needs: build-images
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      UPLOADCLI: ${{ inputs.uploadcliversion_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run manual-deploy.yml (dev)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          EXTRA=()
+          if [ -n "$UPLOADCLI" ]; then EXTRA+=("uploadcliversion_image=$UPLOADCLI"); fi
+          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
+            environment=dev \
+            release_image="$IMAGE_TAG" \
+            cdk_command=deploy \
+            "${EXTRA[@]}"
+
+  acceptance-test:
+    name: Run acceptance tests (Katalon, dev)
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run crdc-dh-dev-katalon-test.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/scripts/dispatch-and-wait.sh "$KATALON_REPO" crdc-dh-dev-katalon-test.yml "$KATALON_REF"
+
   # ──────────────────────────────────────────────
-  # Grype scan: pulls each image pushed by build-all from ECR and scans it
+  # Grype scan (runs AFTER the acceptance tests): pulls each image pushed by build-all
+  # from ECR and scans it
   # (same environment and AWS role as build-all.yml)
   # ──────────────────────────────────────────────
   grype-scan:
     name: Grype scan - ${{ matrix.name }}
-    if: ${{ inputs.grype_scan }}
-    needs: build-images
+    # push => always scan; manual run => respect the grype_scan checkbox
+    needs: [build-images, acceptance-test]
+    if: ${{ !cancelled() && needs.acceptance-test.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.grype_scan) }}
     runs-on: ubuntu-latest
     environment: build
     permissions:
@@ -283,6 +355,7 @@ jobs:
   # Grype report + gate
   #   FAIL    : CRITICAL/HIGH findings that have a fix (or a missing scan report)
   #   PROCEED : CRITICAL/HIGH findings with no fix are listed as accepted
+  # Skipped (with the scan) when Grype is switched off or acceptance tests failed.
   # ──────────────────────────────────────────────
   grype-report:
     name: Grype report
@@ -475,77 +548,11 @@ jobs:
           echo "See the Grype report in the job summary and the grype-security-report artifact."
           exit 1
 
-  deploy:
-    name: Deploy (dev)
-    # Runs when the build succeeded and the Grype gate passed (or Grype was switched off)
-    # Waits for ALL Grype scan legs AND the report/gate job to finish.
-    # Deploys only if the scans and the gate succeeded (or Grype was switched off).
-    needs: [build-images, grype-scan, grype-report]
-    if: ${{ !cancelled() && needs.build-images.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.grype-scan.result) && contains(fromJSON('["success","skipped"]'), needs.grype-report.result) }}
-    runs-on: ubuntu-latest
-    env:
-      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
-      UPLOADCLI: ${{ inputs.uploadcliversion_image }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
-          permission-checks: read
-
-      - name: Run manual-deploy.yml (dev)
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          EXTRA=()
-          if [ -n "$UPLOADCLI" ]; then EXTRA+=("uploadcliversion_image=$UPLOADCLI"); fi
-          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
-            environment=dev \
-            release_image="$IMAGE_TAG" \
-            cdk_command=deploy \
-            "${EXTRA[@]}"
-
-  acceptance-test:
-    name: Run acceptance tests (Katalon, dev)
-    needs: deploy
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: CBIIT
-          repositories: |
-            crdc-datahub-codebase
-            crdc-datahub-monorepo-devops
-            ctos-ghr-katalon-test
-          permission-actions: write
-          permission-contents: read
-          permission-checks: read
-
-      - name: Run crdc-dh-dev-katalon-test.yml
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: bash .github/scripts/dispatch-and-wait.sh "$KATALON_REPO" crdc-dh-dev-katalon-test.yml "$KATALON_REF"
-
   create-release:
     name: Create release tag
-    needs: [build-images, acceptance-test]
+    needs: [build-images, acceptance-test, grype-scan, grype-report]
+    # Runs only when acceptance tests passed AND the Grype gate passed (or Grype was switched off)
+    if: ${{ !cancelled() && needs.build-images.result == 'success' && needs.acceptance-test.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.grype-scan.result) && contains(fromJSON('["success","skipped"]'), needs.grype-report.result) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -572,11 +579,11 @@ jobs:
           bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" create-release.yml "$DEVOPS_REF" \
             release_image=${{ needs.build-images.outputs.image_tag }}
 
-  # Terminal "Successful" node: runs when nothing failed (the Grype jobs may be skipped)
+  # Terminal "Successful" node: only when the release tag was actually created
   successful:
     name: Successful
-    needs: [unit-test, build-images, grype-scan, grype-report, deploy, acceptance-test, create-release]
-    if: ${{ !failure() && !cancelled() }}
+    needs: [unit-test, build-images, deploy, acceptance-test, grype-scan, grype-report, create-release]
+    if: ${{ !failure() && !cancelled() && needs.create-release.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
@@ -593,7 +600,7 @@ jobs:
   report-failure:
     name: Failed
     if: failure()
-    needs: [unit-test, build-images, grype-scan, grype-report, deploy, acceptance-test, create-release]
+    needs: [unit-test, build-images, deploy, acceptance-test, grype-scan, grype-report, create-release]
     runs-on: ubuntu-latest
     steps:
       - run: |
@@ -605,7 +612,7 @@ jobs:
   notify-slack:
     name: Slack Notification
     if: ${{ always() }}
-    needs: [unit-test, build-images, grype-scan, grype-report, deploy, acceptance-test, create-release, successful, report-failure]
+    needs: [unit-test, build-images, deploy, acceptance-test, grype-scan, grype-report, create-release, successful, report-failure]
     runs-on: ubuntu-latest
     steps:
       - name: Slack Notification
