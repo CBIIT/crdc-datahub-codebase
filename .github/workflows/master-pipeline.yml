@@ -101,6 +101,7 @@ jobs:
       # grype-scan / grype-report jobs below, which only fail on fixable findings
       # (build-all's built-in summary would fail on ANY critical/high).
       - name: Run build-all.yml
+        id: build
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
@@ -114,22 +115,36 @@ jobs:
         id: tag
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BUILD_RUN_ID: ${{ steps.build.outputs.run_id }}
         run: |
-          TAG=$(gh api --paginate "repos/$CODEBASE_REPO/git/matching-refs/tags/$BRANCH." --jq '.[].ref' \
-                | sed 's|refs/tags/||' | sort -V | tail -1)
-          [ -n "$TAG" ] || { echo "::error::No tag found for $BRANCH.*"; exit 1; }
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::No build-all run id"; exit 1; }
 
-          # Sanity check: the tag must point at the current branch head
-          TAG_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$TAG" --jq .sha)
-          HEAD_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$BRANCH" --jq .sha)
-          if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
-            echo "::error::Latest tag $TAG ($TAG_SHA) is not the head of $BRANCH ($HEAD_SHA)"
-            exit 1
-          fi
+          # Read the tag that THIS build-all run created (printed by its prepare job)
+          TAG=$(gh run view "$BUILD_RUN_ID" -R "$CODEBASE_REPO" --log 2>/dev/null \
+                | grep -E 'Extract branch name' \
+                | grep -oE 'IMAGE_TAG=[A-Za-z0-9][A-Za-z0-9._/-]*' \
+                | head -1 | cut -d= -f2 | tr -d '\r')
+          [ -n "$TAG" ] || { echo "::error::Could not read the image tag from build-all run $BUILD_RUN_ID"; exit 1; }
 
-          echo "Image tag: $TAG"
+          echo "Image tag: $TAG (from build-all run $BUILD_RUN_ID)"
           echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+          #TAG=$(gh api --paginate "repos/$CODEBASE_REPO/git/matching-refs/tags/$BRANCH." --jq '.[].ref' \
+                #| sed 's|refs/tags/||' | sort -V | tail -1)
+          #[ -n "$TAG" ] || { echo "::error::No tag found for $BRANCH.*"; exit 1; }
+
+          ## Sanity check: the tag must point at the current branch head
+          #TAG_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$TAG" --jq .sha)
+          #HEAD_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$BRANCH" --jq .sha)
+          #if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+            #echo "::error::Latest tag $TAG ($TAG_SHA) is not the head of $BRANCH ($HEAD_SHA)"
+            #exit 1
+          #fi
+
+          #echo "Image tag: $TAG"
+          #echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          #echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: Deploy (dev)

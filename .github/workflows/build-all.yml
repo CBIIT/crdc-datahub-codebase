@@ -290,7 +290,16 @@ jobs:
       - name: Push Image to ECR
         run: |
           echo "Pushing: $IMAGE_NAME"
-          docker push $IMAGE_NAME
+          for attempt in 1 2 3; do
+            if docker push "$IMAGE_NAME"; then
+              exit 0
+            fi
+            echo "::warning::docker push failed (attempt $attempt/3), retrying in 15s"
+            sleep 15
+          done
+          echo "::error::docker push failed after 3 attempts"
+          exit 1
+          #old docker push $IMAGE_NAME
 
   # ──────────────────────────────────────────────
   # Job 3: Twistlock Scan - runs after build/push completes
