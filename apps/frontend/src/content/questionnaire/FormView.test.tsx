@@ -61,6 +61,7 @@ vi.mock("./sections", async () => {
       return (
         <div data-testid="mock-section">
           Mock Section
+          <input aria-label="mock input" data-testid="mock-input" defaultValue="saved" />
           <button type="button" data-testid="mock-picker-change" onClick={() => notifyChange()}>
             picker change
           </button>
@@ -886,6 +887,50 @@ describe("Implementation Requirements", () => {
     await waitFor(() => {
       expect(within(document.body).getByRole("tooltip")).toHaveTextContent(noChangesTooltip);
     });
+  });
+
+  it("should discard unsaved section input state when the form reset key changes", async () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Edit", readOnlyInputs: false });
+    mockFormObject = unchangedFormObject();
+    const formCtxState = editFormState({ formResetKey: 0 });
+    const resetFlag = { isSRFImportResetEnabled_3928: true };
+
+    const { getByText, getByTestId, rerender } = render(
+      <TestParent section="A" formCtxState={formCtxState} flags={resetFlag} />
+    );
+
+    const saveButton = getByText("Save").closest("button");
+
+    mockFormObject = changedFormObject();
+    fireEvent.input(getByTestId("mock-input"), { target: { value: "" } });
+    await waitFor(() => expect(saveButton).toBeEnabled());
+
+    mockFormObject = unchangedFormObject();
+    rerender(
+      <TestParent
+        section="A"
+        formCtxState={{ ...formCtxState, formResetKey: 1 }}
+        flags={resetFlag}
+      />
+    );
+
+    expect(getByTestId("mock-input")).toHaveValue("saved");
+    await waitFor(() => expect(getByText("Save").closest("button")).toBeDisabled());
+  });
+
+  it("should keep unsaved section input state when the import reset flag is off", () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Edit", readOnlyInputs: false });
+    mockFormObject = unchangedFormObject();
+    const formCtxState = editFormState({ formResetKey: 0 });
+
+    const { getByTestId, rerender } = render(
+      <TestParent section="A" formCtxState={formCtxState} />
+    );
+
+    fireEvent.input(getByTestId("mock-input"), { target: { value: "" } });
+    rerender(<TestParent section="A" formCtxState={{ ...formCtxState, formResetKey: 1 }} />);
+
+    expect(getByTestId("mock-input")).toHaveValue("");
   });
 
   it("should show the loading state without a no-changes tooltip while a save is in flight", async () => {

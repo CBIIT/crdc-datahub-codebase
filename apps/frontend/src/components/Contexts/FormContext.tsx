@@ -66,6 +66,14 @@ export type ContextState = {
    * Registers a listener for {@link notifyChange}. Returns an unsubscribe function.
    */
   subscribeToChanges?: (listener: () => void) => () => void;
+  /**
+   * React key for the active form section. Changes on {@link resetFormInputs}.
+   */
+  formResetKey?: number;
+  /**
+   * Discards any unsaved input state in the active form section.
+   */
+  resetFormInputs?: () => void;
   submitData?: () => Promise<string | boolean>;
   reopenForm?: () => Promise<string | boolean>;
   approveForm?: (data: ApproveFormInput, wholeProgram: boolean) => Promise<SetDataReturnType>;
@@ -139,7 +147,13 @@ export const FormProvider: FC<ProviderProps> = ({ children, id }: ProviderProps)
   const { user } = useAuthContext();
   const { activeOrganizations, status: programStatus } = useOrganizationListContext();
 
+  const [formResetKey, setFormResetKey] = useState<number>(0);
+
   const changeListenersRef = useRef<Set<() => void>>(new Set());
+
+  const resetFormInputs = useCallback(() => {
+    setFormResetKey((prev) => prev + 1);
+  }, []);
 
   const notifyChange = useCallback(() => {
     changeListenersRef.current.forEach((listener) => listener());
@@ -561,6 +575,8 @@ export const FormProvider: FC<ProviderProps> = ({ children, id }: ProviderProps)
       ...state,
       notifyChange,
       subscribeToChanges,
+      formResetKey,
+      resetFormInputs,
       setData,
       submitData,
       approveForm,
@@ -568,7 +584,7 @@ export const FormProvider: FC<ProviderProps> = ({ children, id }: ProviderProps)
       rejectForm,
       reopenForm,
     }),
-    [state, notifyChange, subscribeToChanges]
+    [state, notifyChange, subscribeToChanges, formResetKey, resetFormInputs]
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

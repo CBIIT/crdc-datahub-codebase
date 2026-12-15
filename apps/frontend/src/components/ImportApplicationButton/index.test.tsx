@@ -390,6 +390,7 @@ describe("Implementation Requirements", () => {
 
   it("should display a success snackbar if the imported data fully passed validation", async () => {
     const setData = vi.fn().mockReturnValue({ status: "success", id: "success-id" });
+    const resetFormInputs = vi.fn();
     const parsedData: Partial<QuestionnaireData> = {
       sections: [
         { name: "A", status: "Completed" },
@@ -400,7 +401,7 @@ describe("Implementation Requirements", () => {
     (QuestionnaireExcelMiddleware.parse as Mock).mockResolvedValue(parsedData);
 
     const { getByTestId, getByDisplayValue } = render(
-      <TestParent formCtxState={{ data: { status: "In Progress" }, setData }}>
+      <TestParent formCtxState={{ data: { status: "In Progress" }, setData, resetFormInputs }}>
         <ImportApplicationButton />
       </TestParent>
     );
@@ -443,6 +444,7 @@ describe("Implementation Requirements", () => {
         { variant: "success" }
       );
     });
+    expect(resetFormInputs).toHaveBeenCalledTimes(1);
   });
 
   it("should display a success snackbar if the imported data partially passed validation", async () => {
@@ -609,13 +611,14 @@ describe("Implementation Requirements", () => {
 
   it("should not apply or save an import that is identical to the current form", async () => {
     const setData = vi.fn().mockReturnValue({ status: "success", id: "success-id" });
+    const resetFormInputs = vi.fn();
     const { QuestionnaireExcelMiddleware } = await import("@/classes/QuestionnaireExcelMiddleware");
     (QuestionnaireExcelMiddleware.parse as Mock).mockResolvedValue(
       questionnaireDataFactory.build()
     );
 
     const { getByTestId, getByDisplayValue, queryByTestId } = render(
-      <TestParent formCtxState={{ data: { status: "In Progress" }, setData }}>
+      <TestParent formCtxState={{ data: { status: "In Progress" }, setData, resetFormInputs }}>
         <ImportApplicationButton />
       </TestParent>
     );
@@ -646,6 +649,7 @@ describe("Implementation Requirements", () => {
     });
 
     expect(setData).not.toHaveBeenCalled();
+    expect(resetFormInputs).toHaveBeenCalledTimes(1);
     await waitFor(() => {
       expect(queryByTestId("import-dialog")).not.toBeInTheDocument();
     });
