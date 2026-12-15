@@ -8,7 +8,7 @@ describe("MessageService", () => {
 
   beforeAll(() => {
     // Empty objects for the dependencies so no real DAO is built
-    service = new MessageService({}, {}, {}, {}, {}, {});
+    service = new MessageService({}, {}, {}, {}, {}, {}, {});
   });
 
   afterEach(() => {

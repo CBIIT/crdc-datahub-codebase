@@ -13,6 +13,7 @@ jest.mock("../../utility/format-name", () => ({ formatName: jest.fn() }));
 
 const APPLICATION_STATUS = require("../../constants/application-constants");
 const ERROR = require("../../constants/error-constants");
+const { FEATURE_FLAGS } = require("../../constants/feature-flag-constants");
 const {
   CONVERSATION_TYPE,
   MESSAGE_CONTENT_MAX_LENGTH,
@@ -28,12 +29,15 @@ const { verifySession } = require("../../verifier/user-info-verifier");
 describe("MessageService", () => {
   let service;
   let messageDAO;
+  let configurationService;
 
   beforeAll(() => {
     // Database write; the DAO has its own tests
     messageDAO = { createMessage: jest.fn() };
+    // Feature flag read; the configuration service has its own tests
+    configurationService = { isFeatureEnabled: jest.fn() };
     // Empty objects for the other dependencies so no real DAO is built
-    service = new MessageService({}, {}, {}, {}, messageDAO, {});
+    service = new MessageService({}, configurationService, {}, {}, {}, messageDAO, {});
   });
 
   afterEach(() => {
@@ -132,6 +136,14 @@ describe("MessageService", () => {
     // content and status checks) runs for real.
     const arrangeCollaborators = (input) => {
       verifySession.mockReturnValue({ verifyInitialized: jest.fn() });
+      // Both messaging flags are on unless a case lists which ones are
+      const enabledFlags = input.enabledFlags ?? [
+        FEATURE_FLAGS.SRF_MESSAGING,
+        FEATURE_FLAGS.DATA_SUBMISSION_MESSAGING,
+      ];
+      configurationService.isFeatureEnabled.mockImplementation(async (flag) =>
+        enabledFlags.includes(flag)
+      );
       validateMarkdownContent.mockReturnValue(input.validateMarkdownContentReturns);
       jest
         .spyOn(service, "_loadConversationTarget")
@@ -1070,6 +1082,115 @@ describe("MessageService", () => {
       ];
 
       it.each(errorCasesClosedConversations)("$name", runErrorCase);
+
+      const errorCasesFeatureFlags = [
+        {
+          name: "should throw a feature-disabled error when the SRF messaging flag is off",
+          input: {
+            params: BASE_CASE.srfParams,
+            context: BASE_CASE.context,
+            enabledFlags: [FEATURE_FLAGS.DATA_SUBMISSION_MESSAGING],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: BASE_CASE.srfTarget,
+            _canSendReturns: true,
+          },
+          expected: { error: ERROR.MESSAGE.FEATURE_DISABLED },
+        },
+        {
+          name: "should throw a feature-disabled error when the Data Submission messaging flag is off",
+          input: {
+            params: BASE_CASE.dsParams,
+            context: BASE_CASE.context,
+            enabledFlags: [FEATURE_FLAGS.SRF_MESSAGING],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: BASE_CASE.submission,
+            _canSendReturns: true,
+          },
+          expected: { error: ERROR.MESSAGE.FEATURE_DISABLED },
+        },
+        {
+          name: "should throw a feature-disabled error when both flags are off",
+          input: {
+            params: BASE_CASE.srfParams,
+            context: BASE_CASE.context,
+            enabledFlags: [],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: BASE_CASE.srfTarget,
+            _canSendReturns: true,
+          },
+          expected: { error: ERROR.MESSAGE.FEATURE_DISABLED },
+        },
+        {
+          name: "should throw a permission error, not a feature-disabled error, when the conversation type is unknown",
+          input: {
+            params: { ...BASE_CASE.srfParams, conversationType: "UNKNOWN" },
+            context: BASE_CASE.context,
+            enabledFlags: [],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: null,
+          },
+          expected: { error: ERROR.MESSAGE.INVALID_PERMISSION },
+        },
+      ];
+
+      it.each(errorCasesFeatureFlags)("$name", runErrorCase);
+
+      const featureFlagCasesNoWork = [
+        {
+          name: "should not read the conversation or save anything when the flag for its type is off",
+          input: {
+            params: BASE_CASE.srfParams,
+            context: BASE_CASE.context,
+            enabledFlags: [],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: BASE_CASE.srfTarget,
+            _canSendReturns: true,
+          },
+        },
+      ];
+
+      it.each(featureFlagCasesNoWork)("$name", async ({ input }) => {
+        // Arrange
+        arrangeCollaborators(input);
+        // Act
+        await expect(service.sendMessage(input.params, input.context)).rejects.toThrow();
+        // Assert
+        expect(service._loadConversationTarget).not.toHaveBeenCalled();
+        expect(messageDAO.createMessage).not.toHaveBeenCalled();
+      });
+
+      const acceptedCasesFlagsIndependent = [
+        {
+          name: "should send an SRF message when only the SRF flag is on",
+          input: {
+            params: BASE_CASE.srfParams,
+            context: BASE_CASE.context,
+            enabledFlags: [FEATURE_FLAGS.SRF_MESSAGING],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: BASE_CASE.srfTarget,
+            _canSendReturns: true,
+            getCurrentTimeReturns: BASE_CASE.now,
+            createMessageReturns: BASE_CASE.savedSrfMessage,
+          },
+          expected: { createMessageCalledWith: [EXPECTED.srfInsert], result: EXPECTED.srfResult },
+        },
+        {
+          name: "should send a Data Submission message when only the Data Submission flag is on",
+          input: {
+            params: BASE_CASE.dsParams,
+            context: BASE_CASE.context,
+            enabledFlags: [FEATURE_FLAGS.DATA_SUBMISSION_MESSAGING],
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: BASE_CASE.submission,
+            _canSendReturns: true,
+            getCurrentTimeReturns: BASE_CASE.now,
+            createMessageReturns: BASE_CASE.savedDsMessage,
+          },
+          expected: { createMessageCalledWith: [EXPECTED.dsInsert], result: EXPECTED.dsResult },
+        },
+      ];
+
+      it.each(acceptedCasesFlagsIndependent)("$name", runAcceptedCase);
     });
 
     describe("comprehensive", () => {

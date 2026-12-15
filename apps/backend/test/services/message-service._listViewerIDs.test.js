@@ -17,7 +17,7 @@ describe("MessageService", () => {
     authorizationService = { getPermissionScope: jest.fn() };
     // Database reads; the DAO has its own tests
     userDAO = { findActiveViewerCandidates: jest.fn(), findManyByIds: jest.fn() };
-    service = new MessageService(authorizationService, {}, {}, userDAO, {}, {});
+    service = new MessageService(authorizationService, {}, {}, {}, userDAO, {}, {});
   });
 
   afterEach(() => {

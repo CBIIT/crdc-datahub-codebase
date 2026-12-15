@@ -10,7 +10,7 @@ describe("MessageService", () => {
   beforeAll(() => {
     // Scope resolution reads PBAC configuration; it has its own tests
     authorizationService = { getPermissionScope: jest.fn() };
-    service = new MessageService(authorizationService, {}, {}, {}, {}, {});
+    service = new MessageService(authorizationService, {}, {}, {}, {}, {}, {});
   });
 
   afterEach(() => {

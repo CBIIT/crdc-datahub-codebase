@@ -8,7 +8,7 @@ describe("MessageService", () => {
     // Database read; the DAO has its own tests
     messageDAO = { findById: jest.fn() };
     // Empty objects for the other dependencies so no real DAO is built
-    service = new MessageService({}, {}, {}, {}, messageDAO, {});
+    service = new MessageService({}, {}, {}, {}, {}, messageDAO, {});
   });
 
   afterEach(() => {

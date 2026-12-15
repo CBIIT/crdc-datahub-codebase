@@ -1,4 +1,5 @@
 const APPLICATION_STATUS = require("./application-constants");
+const { FEATURE_FLAGS } = require("./feature-flag-constants");
 const SUBMISSION_STATUS = require("./submission-constants");
 
 const CONVERSATION_TYPE = Object.freeze({
@@ -8,6 +9,15 @@ const CONVERSATION_TYPE = Object.freeze({
 
 /** @type {readonly string[]} */
 const CONVERSATION_TYPES = Object.freeze(Object.values(CONVERSATION_TYPE));
+
+/**
+ * The feature flag that turns messaging on for each conversation type.
+ * @type {Readonly<Object<string, string>>}
+ */
+const MESSAGING_FEATURE_FLAG = Object.freeze({
+  [CONVERSATION_TYPE.SRF]: FEATURE_FLAGS.SRF_MESSAGING,
+  [CONVERSATION_TYPE.DATA_SUBMISSION]: FEATURE_FLAGS.DATA_SUBMISSION_MESSAGING,
+});
 
 /** Maximum message length in characters. */
 const MESSAGE_CONTENT_MAX_LENGTH = 50000;
@@ -54,6 +64,7 @@ const DATA_SUBMISSION_TERMINAL_STATUSES = Object.freeze([
 module.exports = {
   CONVERSATION_TYPE,
   CONVERSATION_TYPES,
+  MESSAGING_FEATURE_FLAG,
   MESSAGE_CONTENT_MAX_LENGTH,
   MESSAGE_LINK_SCHEMES,
   MESSAGE_IMAGE_SCHEMES,

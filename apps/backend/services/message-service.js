@@ -3,6 +3,7 @@ const ERROR = require("../constants/error-constants");
 const {
   CONVERSATION_TYPE,
   MESSAGE_CONTENT_MAX_LENGTH,
+  MESSAGING_FEATURE_FLAG,
   SRF_MESSAGE_STATUSES,
   DATA_SUBMISSION_TERMINAL_STATUSES,
 } = require("../constants/message-constants");
@@ -73,6 +74,7 @@ function prepareMessageContent(rawContent) {
 class MessageService {
   /**
    * @param {object} authorizationService Resolves permission scopes for a user
+   * @param {object} configurationService Reads feature flags
    * @param {object} applicationService Application (SRF) service; provides getConversationTarget
    * @param {SubmissionDAO} [submissionDAO]
    * @param {UserDAO} [userDAO]
@@ -81,6 +83,7 @@ class MessageService {
    */
   constructor(
     authorizationService,
+    configurationService,
     applicationService,
     submissionDAO = new SubmissionDAO(),
     userDAO = new UserDAO(),
@@ -88,6 +91,7 @@ class MessageService {
     messageReadStatusDAO = new MessageReadStatusDAO()
   ) {
     this.authorizationService = authorizationService;
+    this.configurationService = configurationService;
     this.applicationService = applicationService;
     this.submissionDAO = submissionDAO;
     this.userDAO = userDAO;
@@ -109,6 +113,7 @@ class MessageService {
     verifySession(context).verifyInitialized();
     const { userInfo } = context;
     const { conversationType, conversationID } = params || {};
+    await this._verifyEnabled(conversationType);
     // Content checks depend only on the caller's input, so running them before any read reveals
     // nothing about the conversation and avoids database work for invalid messages.
     const messageContent = prepareMessageContent(params?.messageContent);
@@ -131,6 +136,22 @@ class MessageService {
 
     await this._recordReadStatus(conversationType, target, message);
     return { ...message, senderName: userInfo.fullName?.trim() || formatName(userInfo) };
+  }
+
+  /**
+   * Rejects the call when messaging is switched off for the conversation type. An unknown type has no
+   * flag and is left to the conversation lookup, which rejects it.
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @returns {Promise<void>}
+   * @throws {Error} FEATURE_DISABLED when the flag for the type is off
+   */
+  async _verifyEnabled(conversationType) {
+    const flag = Object.hasOwn(MESSAGING_FEATURE_FLAG, conversationType)
+      ? MESSAGING_FEATURE_FLAG[conversationType]
+      : null;
+    if (flag && !(await this.configurationService.isFeatureEnabled(flag))) {
+      throw new Error(ERROR.MESSAGE.FEATURE_DISABLED);
+    }
   }
 
   /**
@@ -333,10 +354,10 @@ class MessageService {
   }
 
   async getMessage(messageID) {
-    if (!messageID || typeof messageID !== "string"){
+    if (!messageID || typeof messageID !== "string") {
       throw new Error("MessageID cannot be null");
     }
-    return await this.messageDAO.findById(messageID);
+    return this.messageDAO.findById(messageID);
   }
 }
 

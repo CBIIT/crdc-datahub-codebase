@@ -8,7 +8,7 @@ describe("MessageService", () => {
   beforeAll(() => {
     // Database write; the DAO has its own tests
     messageReadStatusDAO = { recordNewMessage: jest.fn() };
-    service = new MessageService({}, {}, {}, {}, {}, messageReadStatusDAO);
+    service = new MessageService({}, {}, {}, {}, {}, {}, messageReadStatusDAO);
   });
 
   afterEach(() => {

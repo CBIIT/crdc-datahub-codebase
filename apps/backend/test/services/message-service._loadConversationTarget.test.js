@@ -11,7 +11,7 @@ describe("MessageService", () => {
     applicationService = { getConversationTarget: jest.fn() };
     // Database read; the DAO has its own tests
     submissionDAO = { findFirst: jest.fn() };
-    service = new MessageService({}, applicationService, submissionDAO, {}, {}, {});
+    service = new MessageService({}, {}, applicationService, submissionDAO, {}, {}, {});
   });
 
   afterEach(() => {

@@ -262,7 +262,11 @@ dbConnector
       authorizationService
     );
 
-    const messageService = new MessageService(authorizationService, dataInterface);
+    const messageService = new MessageService(
+      authorizationService,
+      configurationService,
+      dataInterface
+    );
 
     const dashboardService = new DashboardService(
       userService,
