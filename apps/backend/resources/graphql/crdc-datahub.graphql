@@ -1127,6 +1127,27 @@ type Query {
         version: String!
     ) : [propertyPVs] @public
 }
+"Kind of record a conversation belongs to."
+enum ConversationType {
+    SRF
+    DATA_SUBMISSION
+}
+
+"A message in an SRF or Data Submission conversation. Messages cannot be edited or deleted."
+type Message {
+    _id: ID!
+    conversationType: ConversationType!
+    "SRF (application revision) _id or Data Submission _id"
+    conversationID: ID!
+    senderID: ID!
+    senderName: String
+    "Position of the message in its conversation: 1, 2, 3, ... (not the SRF Seq#)"
+    sequenceNumber: Int!
+    "Markdown text, stored exactly as sent. Raw HTML, unsafe link or image URLs and control characters are rejected."
+    messageContent: String!
+    sentAt: Date!
+}
+
 type Mutation {
     "User initiated operations"
     saveApplication(application: AppInput!, status: String = "In Progress"): Application
@@ -1137,6 +1158,9 @@ type Mutation {
     reopenApprovedSubmissionRequest(_id: ID!, ownerId: ID): Application
     "Deprecated because the name is misleading, use resumeInquiredApplication as a replacement. Owner-only; resumes an Inquired SRF on the same record."
     reopenApplication(_id: ID!): Application @deprecated
+
+    "Messaging: the SRF or Data Submission owner, an edit collaborator (Data Submission only), or a reviewer posts a message. Rejected when the conversation is read-only."
+    sendMessage(conversationType: ConversationType!, conversationID: ID!, messageContent: String!): Message!
 
     "Fed lead initiated operations"
     reviewApplication (_id: ID!): Application # same as getApplication but will set Application to "In Review" state

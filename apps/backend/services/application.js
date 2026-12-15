@@ -477,6 +477,31 @@ class Application {
     }
 
     /**
+     * Loads the SRF fields that messaging needs to authorize a message and decide whether the
+     * conversation is open. Does not check the caller's permission; the messaging service does.
+     * @param {string} applicationID SRF (application revision) _id, which is also the conversation ID
+     * @returns {Promise<{ _id: string, applicantID: string|undefined, status: string, pendingConditions: string[] }|null>}
+     *   null when the SRF does not exist
+     */
+    async getConversationTarget(applicationID) {
+        const application = applicationID ? await this.applicationDAO.findById(applicationID) : null;
+        if (!application) {
+            return null;
+        }
+        let pendingConditions = [];
+        if (this._isApprovedApplication(application)) {
+            const conditionalFields = await this._computeConditionalApprovalFields(application.studyName);
+            pendingConditions = conditionalFields.pendingConditions || [];
+        }
+        return {
+            _id: application._id,
+            applicantID: application.applicantID,
+            status: application.status,
+            pendingConditions,
+        };
+    }
+
+    /**
      * Reformats a DB record into an application API response shape and computes response fields.
      * @param {object} record Application document from the database
      * @param {object} [ownerUser] Optional owner user for applicant fields

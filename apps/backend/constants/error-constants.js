@@ -296,6 +296,18 @@ const ERROR = {
     FIND_DATA_SYNC_MISSING_FIELD: "The $item$ field is required to find data sync records.",
     FIND_DATA_SYNC_INVALID_TYPE: "The $item$ field has an invalid type for a data sync search.",
     FIND_DATA_SYNC_INVALID_ENUM: "The $item$ field has an invalid value for a data sync search.",
+    // Messages
+    MESSAGE: {
+        INVALID_PERMISSION: "You do not have permission to perform this action.",
+        INVALID_STATE: "Messages can no longer be sent for this conversation.",
+        EMPTY_MESSAGE: "The message cannot be empty.",
+        MESSAGE_TOO_LONG: "The message cannot exceed $item$ characters.",
+        INVALID_MESSAGE_CONTENT: "The message content is invalid.",
+        HTML_NOT_ALLOWED:
+            "Messages cannot contain HTML. To show code or tags, use Markdown code formatting (`like this`).",
+        UNSAFE_LINK: "Links must use http, https or mailto, and images must use http or https.",
+        DISALLOWED_CHARACTERS: "The message contains control or text-direction characters that are not allowed.",
+    },
     // Tooltip Service
     TOOLTIP_SERVICE: {
         INITIALIZATION_FAILED: "Failed to initialize TooltipService: ",
