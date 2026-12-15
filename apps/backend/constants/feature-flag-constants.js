@@ -13,6 +13,7 @@ const FEATURE_FLAGS = Object.freeze({
   // Release
   NETRIAS: "isNetriasEnabled",
   SRF_INQUIRE_WITHOUT_COMMENT: "isSRFInquireWithoutCommentEnabled_4007",
+  SRF_IMPORT_RESET: "isSRFImportResetEnabled_3928",
 });
 
 /**

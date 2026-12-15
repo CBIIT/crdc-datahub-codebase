@@ -330,6 +330,7 @@ type FeatureFlags {
     isChatBotEnabled: Boolean!
     isNetriasEnabled: Boolean!
     isSRFInquireWithoutCommentEnabled_4007: Boolean!
+    isSRFImportResetEnabled_3928: Boolean!
 }
 
 type Validation {
