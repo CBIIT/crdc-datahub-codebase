@@ -6,6 +6,10 @@ import { render, within } from "../../test-utils";
 
 import FooterMobile from "./FooterMobile";
 
+vi.mock("@/hooks/useReleaseVersion", () => ({
+  default: () => "3.7.2",
+}));
+
 describe("Accessibility", () => {
   it("should not have any accessibility violations", async () => {
     const { container } = render(<FooterMobile />, {
@@ -27,6 +31,16 @@ describe("Basic Functionality", () => {
         ),
       })
     ).not.toThrow();
+  });
+
+  it("should display the release version", () => {
+    const { getByText } = render(<FooterMobile />, {
+      wrapper: (p) => (
+        <BrowserRouter {...p} future={{ v7_startTransition: true, v7_relativeSplatPath: true }} />
+      ),
+    });
+
+    expect(getByText("Current Version: 3.7.2")).toBeInTheDocument();
   });
 
   it("should toggle the expand of sections on click", () => {

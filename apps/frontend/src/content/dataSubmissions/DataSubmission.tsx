@@ -15,6 +15,7 @@ import DataSubmissionSummary from "../../components/DataSubmissions/DataSubmissi
 import { DataUpload } from "../../components/DataSubmissions/DataUpload";
 import LinkTab from "../../components/DataSubmissions/LinkTab";
 import MetadataUpload from "../../components/DataSubmissions/MetadataUpload";
+import NetriasStep from "../../components/DataSubmissions/NetriasStep";
 import { UserGuide } from "../../components/DataSubmissions/UserGuide";
 import ValidationControls from "../../components/DataSubmissions/ValidationControls";
 import ValidationStatistics from "../../components/DataSubmissions/ValidationStatistics";
@@ -269,6 +270,7 @@ const DataSubmission: FC<Props> = ({ submissionId, tab = URLTabs.UPLOAD_ACTIVITY
             <ValidationStatistics />
             <StyledFlowContainer>
               <UserGuide />
+              <NetriasStep />
               <MetadataUpload
                 readOnly={submissionLockedStatuses.includes(data?.getSubmission?.status)}
                 onCreateBatch={handleBatchRefresh}

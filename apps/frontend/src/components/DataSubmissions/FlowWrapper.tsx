@@ -3,12 +3,12 @@ import React, { FC } from "react";
 
 type Props = {
   /**
-   * The index of the flow step.
+   * The display index or icon of the flow step.
    *
    * @note This is for visual purposes only. Do not use 0-based indexing.
    * @example 1
    */
-  index: number;
+  index: number | React.ReactElement;
   /**
    * Optional styling for the title container.
    */
