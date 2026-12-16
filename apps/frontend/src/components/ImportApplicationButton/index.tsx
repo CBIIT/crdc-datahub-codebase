@@ -88,7 +88,7 @@ type Props = {
 const ImportApplicationButton = ({ activeSection, disabled = false, ...rest }: Props) => {
   const { enqueueSnackbar } = useSnackbar();
   const { user } = useAuthContext();
-  const { data, formRef, setData } = useFormContext();
+  const { data, formRef, setData, resetFormInputs } = useFormContext();
   const { readOnlyInputs } = useFormMode();
 
   const [openDialog, setOpenDialog] = useState<boolean>(false);
@@ -165,6 +165,7 @@ const ImportApplicationButton = ({ activeSection, disabled = false, ...rest }: P
 
     if (isEqual(omit(parsedForm, "sections"), omit(data?.questionnaireData, "sections"))) {
       enqueueSnackbar("No changes were applied. The imported file matches the current form.");
+      resetFormInputs?.();
       resetImportState();
       return;
     }
@@ -173,6 +174,7 @@ const ImportApplicationButton = ({ activeSection, disabled = false, ...rest }: P
     const res = await setData(parsedForm, { skipSave: false, runMigrations: true });
 
     if (res?.status === "success") {
+      resetFormInputs?.();
       enqueueSnackbar(
         isCompleted
           ? "Your data has been imported and all passed validation. You may proceed to Review & Submit."

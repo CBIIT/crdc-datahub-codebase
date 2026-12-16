@@ -15,6 +15,7 @@ const FEATURE_FLAGS = Object.freeze({
   SRF_INQUIRE_WITHOUT_COMMENT: "isSRFInquireWithoutCommentEnabled_4007",
   SRF_MESSAGING: "isSRFMessagingEnabled_3896",
   DATA_SUBMISSION_MESSAGING: "isDataSubmissionMessagingEnabled_3897",
+  SRF_IMPORT_RESET: "isSRFImportResetEnabled_3928",
 });
 
 /**

@@ -332,6 +332,7 @@ type FeatureFlags {
     isSRFInquireWithoutCommentEnabled_4007: Boolean!
     isSRFMessagingEnabled_3896: Boolean!
     isDataSubmissionMessagingEnabled_3897: Boolean!
+    isSRFImportResetEnabled_3928: Boolean!
 }
 
 type Validation {
