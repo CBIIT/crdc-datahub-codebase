@@ -197,6 +197,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
     error,
     notifyChange,
     subscribeToChanges,
+    formResetKey,
     setData,
     submitData,
     approveForm,
@@ -209,6 +210,8 @@ const FormView: FC<Props> = ({ section }: Props) => {
   const isSRFInquireWithoutCommentEnabled = useFeatureFlag(
     "isSRFInquireWithoutCommentEnabled_4007"
   );
+  const isSRFImportResetEnabled = useFeatureFlag("isSRFImportResetEnabled_3928");
+  const sectionResetKey = isSRFImportResetEnabled ? formResetKey : 0;
 
   const [activeSection, setActiveSection] = useState<SectionKey>(
     validateSection(section) ? section : "A"
@@ -712,7 +715,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
 
   useEffect(() => {
     setIsActiveSectionDirty(false);
-  }, [data, activeSection]);
+  }, [data, activeSection, sectionResetKey]);
 
   useEffect(() => {
     const unsubscribe = subscribeToChanges?.(checkSectionDirty);
@@ -786,7 +789,7 @@ const FormView: FC<Props> = ({ section }: Props) => {
             <StatusBar />
 
             <div onInput={notifyChange} onChange={notifyChange}>
-              <Section section={activeSection} refs={refs} />
+              <Section key={sectionResetKey} section={activeSection} refs={refs} />
             </div>
 
             <StyledControls direction="row" justifyContent="center" alignItems="center" spacing={2}>
