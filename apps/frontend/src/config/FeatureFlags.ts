@@ -9,6 +9,8 @@ export const FEATURE_FLAGS = Object.freeze({
   // Release
   NETRIAS: "isNetriasEnabled",
   SRF_INQUIRE_WITHOUT_COMMENT: "isSRFInquireWithoutCommentEnabled_4007",
+  SRF_MESSAGING: "isSRFMessagingEnabled_3896",
+  DATA_SUBMISSION_MESSAGING: "isDataSubmissionMessagingEnabled_3897",
 } as const);
 
 export type FeatureFlagKey = (typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS];
