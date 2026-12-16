@@ -6,6 +6,7 @@ const {HistoryEventBuilder} = require("../domain/history-event");
 const {verifyApplication} = require("../verifier/application-verifier");
 const {verifySession} = require("../verifier/user-info-verifier");
 const ERROR = require("../constants/error-constants");
+const {FEATURE_FLAGS} = require("../constants/feature-flag-constants");
 const USER_CONSTANTS = require("../crdc-datahub-database-drivers/constants/user-constants");
 const {CreateApplicationEvent, UpdateApplicationStateEvent} = require("../crdc-datahub-database-drivers/domain/log-events");
 const ROLES = USER_CONSTANTS.USER.ROLES;
@@ -1439,16 +1440,20 @@ class Application {
             .state([IN_REVIEW, SUBMITTED]);
         // auto upgrade version
         application.version = await this._getApplicationVersionByStatus(application.status, application.version);
-        const history = HistoryEventBuilder.createEvent(context.userInfo._id, INQUIRED, document.comment);
+        const isInquireWithoutCommentEnabled = await this.configurationService.isFeatureEnabled(FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT);
+        const comment = isInquireWithoutCommentEnabled ? null : document.comment;
+        const history = HistoryEventBuilder.createEvent(context.userInfo._id, INQUIRED, comment);
         const updated = await this.applicationDAO.update({
             _id: application._id,
-            reviewComment: document.comment,
+            reviewComment: comment,
             status: INQUIRED,
             updatedAt: history.dateTime,
             version: application.version,
             history: [...(application.history || []), history]
         });
-        await sendEmails.inquireApplication(this.notificationService, this.userService, application, document?.comment);
+        if (!isInquireWithoutCommentEnabled) {
+            await sendEmails.inquireApplication(this.notificationService, this.userService, application, comment);
+        }
         if (updated) {
             const log = UpdateApplicationStateEvent.create(context.userInfo._id, context.userInfo.email, context.userInfo.IDP, application._id, application.status, INQUIRED);
             const promises = [

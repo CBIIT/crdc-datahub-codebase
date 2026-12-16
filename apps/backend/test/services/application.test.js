@@ -13,6 +13,7 @@ const {
   IN_REVIEW,
 } = require("../../constants/application-constants");
 const ERROR = require("../../constants/error-constants");
+const { FEATURE_FLAGS } = require("../../constants/feature-flag-constants");
 const SCOPES = require("../../constants/permission-scope-constants");
 const {
   STUDY_ABBREVIATION_MAX_LENGTH,
@@ -26,6 +27,7 @@ const {
 const { DEFAULT_GPA_NAME } = require("../../domain/pending-gpa");
 const { UserScope: RealUserScope } = require("../../domain/user-scope");
 const { Application, VALID_ORDER_BY_LIST_APPLICATIONS } = require("../../services/application");
+const { setEnabledFeatureFlags } = require("../helpers/feature-flags");
 
 // Mock ApplicationDAO
 jest.mock("../../dao/application");
@@ -3042,6 +3044,96 @@ describe("Application", () => {
         notifications: [reviewNotification],
       });
       mockNotificationsService.inquireQuestionNotification = jest.fn().mockResolvedValue();
+      setEnabledFeatureFlags(mockConfigurationService, []);
+    });
+
+    it("saves the comment as the review comment when the isSRFInquireWithoutCommentEnabled_4007 flag is off", async () => {
+      app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
+
+      await app.inquireApplication({ _id: "app1", comment: "Please clarify" }, context);
+
+      expect(app.applicationDAO.update).toHaveBeenCalledWith(
+        expect.objectContaining({ status: INQUIRED, reviewComment: "Please clarify" })
+      );
+    });
+
+    it("updates Inquired history with review comment when the isSRFInquireWithoutCommentEnabled_4007 flag is off", async () => {
+      app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
+
+      await app.inquireApplication({ _id: "app1", comment: "Please clarify" }, context);
+
+      expect(app.applicationDAO.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          history: [
+            {
+              status: INQUIRED,
+              reviewComment: "Please clarify",
+              userID: "user1",
+              dateTime: expect.any(Date),
+            },
+          ],
+        })
+      );
+    });
+
+    it("updates Inquired history without review comment when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
+      setEnabledFeatureFlags(mockConfigurationService, [FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT]);
+      app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
+
+      await app.inquireApplication({ _id: "app1", comment: "Please clarify" }, context);
+
+      expect(app.applicationDAO.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          history: [{ status: INQUIRED, userID: "user1", dateTime: expect.any(Date) }],
+        })
+      );
+    });
+
+    it("includes the comment in the email to the applicant when the isSRFInquireWithoutCommentEnabled_4007 flag is off", async () => {
+      app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
+
+      await app.inquireApplication({ _id: "app1", comment: "Please clarify" }, context);
+
+      expect(mockNotificationsService.inquireQuestionNotification).toHaveBeenCalledWith(
+        "submitter@test.com",
+        expect.any(Array),
+        expect.any(Array),
+        expect.objectContaining({ reviewComments: "Please clarify" }),
+        {}
+      );
+    });
+
+    it("does not send email when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
+      setEnabledFeatureFlags(mockConfigurationService, [FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT]);
+      app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
+
+      await app.inquireApplication({ _id: "app1" }, context);
+
+      expect(mockNotificationsService.inquireQuestionNotification).not.toHaveBeenCalled();
+    });
+
+    it("clears the review comment left by an earlier inquiry when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
+      setEnabledFeatureFlags(mockConfigurationService, [FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT]);
+      app.getApplicationById = jest
+        .fn()
+        .mockResolvedValue(makeApplication({ reviewComment: "Comment from an earlier inquiry" }));
+
+      await app.inquireApplication({ _id: "app1" }, context);
+
+      expect(app.applicationDAO.update).toHaveBeenCalledWith(
+        expect.objectContaining({ status: INQUIRED, reviewComment: null })
+      );
+    });
+
+    it("does not save a comment that was sent anyway when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
+      setEnabledFeatureFlags(mockConfigurationService, [FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT]);
+      app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
+
+      await app.inquireApplication({ _id: "app1", comment: "Please clarify" }, context);
+
+      expect(app.applicationDAO.update).toHaveBeenCalledWith(
+        expect.objectContaining({ status: INQUIRED, reviewComment: null })
+      );
     });
 
     it("passes studyName and studyAbbreviation as NA when whitespace-only, null, or empty", async () => {
