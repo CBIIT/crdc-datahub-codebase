@@ -61,8 +61,23 @@ const DATA_SUBMISSION_TERMINAL_STATUSES = Object.freeze([
   SUBMISSION_STATUS.DELETED,
 ]);
 
+/** Most messages returned in one page. */
+const MESSAGES_PAGE_SIZE_MAX = 100;
+
+/**
+ * Why the caller cannot send to a conversation they can read.
+ * @type {Readonly<Object<string, string>>}
+ */
+const MESSAGE_READ_ONLY_REASON = Object.freeze({
+  NOT_SAVED: "Messages can be sent after the Submission Request is saved.",
+  CLOSED: "Messages can no longer be sent for this conversation.",
+  VIEW_ONLY: "You have view-only access to this conversation.",
+});
+
 module.exports = {
   CONVERSATION_TYPE,
+  MESSAGES_PAGE_SIZE_MAX,
+  MESSAGE_READ_ONLY_REASON,
   CONVERSATION_TYPES,
   MESSAGING_FEATURE_FLAG,
   MESSAGE_CONTENT_MAX_LENGTH,

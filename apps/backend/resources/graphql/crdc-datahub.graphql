@@ -1129,6 +1129,11 @@ type Query {
         model: String!, # GC, CTDC, ICDC, PSDC
         version: String!
     ) : [propertyPVs] @public
+
+    "Messaging: one page of a conversation, oldest first, for users who can send to it or view it. first is 0 to 100."
+    getMessages(conversationType: ConversationType!, conversationID: ID!, first: Int = 100, offset: Int = 0): Messages!
+    "Messaging: one message, for users who can send to or view its conversation."
+    getMessageByID(_id: ID!): Message!
 }
 "Kind of record a conversation belongs to."
 enum ConversationType {
@@ -1149,6 +1154,27 @@ type Message {
     "Markdown text, stored exactly as sent. Raw HTML, unsafe link or image URLs and control characters are rejected."
     messageContent: String!
     sentAt: Date!
+    "True when the caller has read this message. Always true for the caller's own messages."
+    viewed: Boolean!
+    attachments: [MessageAttachment!]!
+}
+
+"A file attached to a message. Download links are issued separately."
+type MessageAttachment {
+    _id: ID!
+    fileName: String!
+    fileSizeBytes: Int!
+}
+
+"One page of a conversation, with the caller's unread count and whether the caller can send now."
+type Messages {
+    "Messages in the conversation, not just this page"
+    total: Int!
+    unreadCount: Int!
+    canSend: Boolean!
+    "Why the caller cannot send; null when canSend is true"
+    readOnlyReason: String
+    messages: [Message!]!
 }
 
 type Mutation {
