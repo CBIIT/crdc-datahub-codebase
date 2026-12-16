@@ -6,6 +6,50 @@ const USER_PERMISSION_CONSTANTS = require("../crdc-datahub-database-drivers/cons
 const SCOPES = require("../constants/permission-scope-constants");
 
 /**
+ * Query clauses (for `$or`) matching users whose studies include any of the given IDs, in either format:
+ * - Object DocumentArray: `{_id: studyID}` via `studies._id`
+ * - Legacy string array: `studies: [studyID]` via `$expr` (avoids Mongoose casting
+ *   string IDs as embedded docs when querying the DocumentArray path with `$in`)
+ * @param {string[]} studyIDs Study IDs to match
+ * @returns {object[]}
+ */
+function studiesIncludeAny(studyIDs) {
+    return [
+        {"studies._id": {$in: studyIDs}},
+        {
+            $expr: {
+                $gt: [
+                    {
+                        $size: {
+                            $filter: {
+                                input: {$ifNull: ["$studies", []]},
+                                as: "s",
+                                cond: {
+                                    $and: [
+                                        {$eq: [{$type: "$$s"}, "string"]},
+                                        {$in: ["$$s", studyIDs]},
+                                    ],
+                                },
+                            },
+                        },
+                    },
+                    0,
+                ],
+            },
+        },
+    ];
+}
+
+/**
+ * Escapes a string for use inside a regular expression.
+ * @param {string} value Literal text
+ * @returns {string}
+ */
+function escapeRegex(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
  * Mongoose-backed DAO for user documents.
  */
 class UserDAO extends MongooseGenericDAO {
@@ -89,31 +133,46 @@ class UserDAO extends MongooseGenericDAO {
             role: USER.ROLES.SUBMITTER,
             userStatus: USER.STATUSES.ACTIVE,
             permissions: {$in: [`${USER_PERMISSION_CONSTANTS.DATA_SUBMISSION.CREATE}:${SCOPES.OWN}`]},
-            $or: [
-                {"studies._id": {$in: studyIDs}},
-                {
-                    $expr: {
-                        $gt: [
-                            {
-                                $size: {
-                                    $filter: {
-                                        input: {$ifNull: ["$studies", []]},
-                                        as: "s",
-                                        cond: {
-                                            $and: [
-                                                {$eq: [{$type: "$$s"}, "string"]},
-                                                {$in: ["$$s", studyIDs]},
-                                            ],
-                                        },
-                                    },
-                                },
-                            },
-                            0,
-                        ],
-                    },
-                },
-            ],
+            $or: studiesIncludeAny(studyIDs),
         });
+    }
+
+    /**
+     * Active users holding the given permission who could have a scope that covers one conversation:
+     * the owner, users whose scope list includes `all`, users with a legacy permission string that has no
+     * scope (resolved later from the role defaults), and, when given, users on the study (or "All") and
+     * users on the data commons. Callers must still check each user's resolved scope; this only leaves
+     * out users who cannot pass that check. Returns only the fields needed to resolve permission scopes.
+     * @param {string} permission Permission name without scope (`entity:action`)
+     * @param {{ownerID?: string, studyID?: string, dataCommons?: string}} [target] The conversation's
+     *   owner, and for a Data Submission its study and data commons
+     * @returns {Promise<object[]>} Users with _id, role, permissions, studies and dataCommons
+     */
+    async findActiveViewerCandidates(permission, {ownerID, studyID, dataCommons} = {}) {
+        if (!permission) {
+            return [];
+        }
+        const escaped = escapeRegex(permission);
+        const candidateClauses = [
+            {permissions: {$regex: `^${escaped}(:([^:+]*\\+)*all(\\+|:|$)|$)`, $options: "i"}},
+        ];
+        if (ownerID) {
+            candidateClauses.push({_id: ownerID});
+        }
+        if (studyID) {
+            candidateClauses.push({$or: studiesIncludeAny([studyID, "All"])});
+        }
+        if (dataCommons) {
+            candidateClauses.push({dataCommons});
+        }
+        return await this.findMany(
+            {
+                userStatus: USER.STATUSES.ACTIVE,
+                permissions: {$regex: `^${escaped}(:|$)`},
+                $or: candidateClauses,
+            },
+            {projection: {_id: 1, role: 1, permissions: 1, studies: 1, dataCommons: 1}}
+        );
     }
 
     /**

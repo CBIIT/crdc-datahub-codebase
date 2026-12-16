@@ -46,6 +46,7 @@ const { DataRecordService } = require("../services/data-record-service");
 const { DataSyncService } = require("../services/dataSync.service");
 const { EmailService } = require("../services/email");
 const { InstitutionService } = require("../services/institution-service");
+const MessageService = require("../services/message-service");
 const { NotifyUser } = require("../services/notify-user");
 const { Program } = require("../services/program-service");
 const { PropertyPVService } = require("../services/property-pv-service");
@@ -259,6 +260,12 @@ dbConnector
       institutionService,
       configurationService,
       authorizationService
+    );
+
+    const messageService = new MessageService(
+      authorizationService,
+      configurationService,
+      dataInterface
     );
 
     const dashboardService = new DashboardService(
@@ -489,6 +496,7 @@ dbConnector
       getSubmissionSummary: submissionService.getSubmissionSummary.bind(submissionService),
       retrievePVsByPropertyName:
         propertyPVService.retrievePVsByPropertyName.bind(propertyPVService),
+      sendMessage: messageService.sendMessage.bind(messageService),
     };
     // Sequential on purpose: the first call populates the cache, so the second does not refetch content.json
     dataModelService
