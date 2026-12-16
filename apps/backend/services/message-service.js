@@ -117,19 +117,6 @@ function getSendState(conversationType, target, hasSendPermission) {
 }
 
 /**
- * Number of messages the user has not read. A user without a read-status row has nothing unread.
- * @param {object|null} readStatus The user's read-status row for the conversation
- * @returns {number}
- */
-function countUnread(readStatus) {
-  const latest = readStatus?.latestSequenceNumber;
-  if (typeof latest !== "number" || Number.isNaN(latest)) {
-    return 0;
-  }
-  return Math.max(0, latest - (readStatus.lastReadSequenceNumber ?? 0));
-}
-
-/**
  * True when the user has read the message. The user's own messages and conversations without a
  * read-status row count as read.
  * @param {object} message Message document
@@ -175,8 +162,6 @@ class MessageService {
   _parsePagination = parsePagination;
 
   _getSendState = getSendState;
-
-  _countUnread = countUnread;
 
   _isViewed = isViewed;
 
@@ -289,7 +274,12 @@ class MessageService {
       target,
       hasSendPermission
     );
-    const unreadCount = this._countUnread(readStatus);
+    const unreadCount = await this._loadUnreadCount(
+      conversationType,
+      conversationID,
+      userInfo._id,
+      readStatus
+    );
     const responses = messages.map((m) =>
       this._toMessageResponse(
         m,
@@ -386,6 +376,25 @@ class MessageService {
       return true;
     }
     return viewScope.isOwnScope() && Boolean(applicantID) && user?._id === applicantID;
+  }
+
+  /**
+   * Number of messages from other users after the last one the user read. Counted from the messages
+   * rather than the read-status row, which can be stale when a read-status write failed.
+   * A user without a read-status row has nothing unread.
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @param {string} conversationID SRF or Data Submission ID
+   * @param {string} userID Caller's user ID
+   * @param {object|null} readStatus The user's read-status row for the conversation
+   * @returns {Promise<number>}
+   */
+  async _loadUnreadCount(conversationType, conversationID, userID, readStatus) {
+    if (!readStatus) {
+      return 0;
+    }
+    const lastRead = readStatus.lastReadSequenceNumber;
+    const after = typeof lastRead === "number" && !Number.isNaN(lastRead) ? lastRead : 0;
+    return this.messageDAO.countUnreadForUser(conversationType, conversationID, userID, after);
   }
 
   /**

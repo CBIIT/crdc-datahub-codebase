@@ -42,6 +42,23 @@ class MessageDAO extends MongooseGenericDAO {
   }
 
   /**
+   * Number of messages from other users after a sequence number in one conversation.
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @param {string} conversationID SRF or Data Submission conversation ID
+   * @param {string} userID The reader; their own messages are not counted
+   * @param {number} afterSequenceNumber Count messages with a higher sequence number
+   * @returns {Promise<number>}
+   */
+  async countUnreadForUser(conversationType, conversationID, userID, afterSequenceNumber) {
+    return this.count({
+      conversationType,
+      conversationID,
+      senderID: { $ne: userID },
+      sequenceNumber: { $gt: afterSequenceNumber },
+    });
+  }
+
+  /**
    * Next message sequence number for a conversation: 1 when it has no messages, otherwise latest + 1.
    * @param {string} conversationType CONVERSATION_TYPE value
    * @param {string} conversationID SRF or Data Submission conversation ID

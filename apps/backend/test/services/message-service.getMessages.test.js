@@ -108,6 +108,36 @@ describe("MessageService", () => {
         { _id: "msg-2", response: true },
       ],
       openState: { canSend: true, readOnlyReason: null },
+      // The caller sent message 1; message 2 is from someone else
+      staleMessages: [
+        {
+          _id: "msg-1",
+          conversationType: "SRF",
+          conversationID: "app-1",
+          senderID: "user-1",
+          sequenceNumber: 1,
+          messageContent: "Question",
+          sentAt: new Date("2026-12-14T12:00:00.000Z"),
+        },
+        {
+          _id: "msg-2",
+          conversationType: "SRF",
+          conversationID: "app-1",
+          senderID: "user-2",
+          sequenceNumber: 2,
+          messageContent: "Answer",
+          sentAt: new Date("2026-12-14T13:00:00.000Z"),
+        },
+      ],
+      // The row left behind when the read-status write for message 2 failed
+      staleReadStatus: {
+        userID: "user-1",
+        conversationType: "SRF",
+        conversationID: "app-1",
+        latestSequenceNumber: 1,
+        lastReadSequenceNumber: 1,
+        viewed: true,
+      },
     };
 
     // Every collaborator is replaced; only getMessages's own logic runs for real
@@ -151,7 +181,7 @@ describe("MessageService", () => {
       );
       jest.spyOn(service, "_loadSenderNames").mockResolvedValue(input._loadSenderNamesReturns);
       jest.spyOn(service, "_getSendState").mockReturnValue(input._getSendStateReturns);
-      jest.spyOn(service, "_countUnread").mockReturnValue(input._countUnreadReturns);
+      jest.spyOn(service, "_loadUnreadCount").mockResolvedValue(input._loadUnreadCountReturns);
       jest.spyOn(service, "_isViewed").mockReturnValue(undefined);
       (input._isViewedReturns || []).forEach((value) => {
         service._isViewed.mockReturnValueOnce(value);
@@ -177,7 +207,7 @@ describe("MessageService", () => {
       );
       expect(service._loadSenderNames).toHaveBeenCalledWith(...expected._loadSenderNamesCalledWith);
       expect(service._getSendState).toHaveBeenCalledWith(...expected._getSendStateCalledWith);
-      expect(service._countUnread).toHaveBeenCalledWith(...expected._countUnreadCalledWith);
+      expect(service._loadUnreadCount).toHaveBeenCalledWith(...expected._loadUnreadCountCalledWith);
     };
 
     const runCase = async ({ input, expected }) => {
@@ -214,7 +244,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: BASE_CASE.readStatus,
             _loadSenderNamesReturns: BASE_CASE.senderNames,
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -227,7 +257,12 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [BASE_CASE.readStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.readStatus,
+            ],
             _isViewedCalledWith: [
               [BASE_CASE.messages[0], "user-1", BASE_CASE.readStatus],
               [BASE_CASE.messages[1], "user-1", BASE_CASE.readStatus],
@@ -267,7 +302,7 @@ describe("MessageService", () => {
               canSend: false,
               readOnlyReason: "You have view-only access to this conversation.",
             },
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -280,7 +315,12 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, false],
-            _countUnreadCalledWith: [BASE_CASE.readStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.readStatus,
+            ],
             _isViewedCalledWith: [
               [BASE_CASE.messages[0], "user-1", BASE_CASE.readStatus],
               [BASE_CASE.messages[1], "user-1", BASE_CASE.readStatus],
@@ -310,7 +350,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: BASE_CASE.dsReadStatus,
             _loadSenderNamesReturns: BASE_CASE.senderNames,
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -339,7 +379,12 @@ describe("MessageService", () => {
               BASE_CASE.submission,
               true,
             ],
-            _countUnreadCalledWith: [BASE_CASE.dsReadStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.DATA_SUBMISSION,
+              "sub-1",
+              "user-1",
+              BASE_CASE.dsReadStatus,
+            ],
             _isViewedCalledWith: [
               [BASE_CASE.dsMessages[0], "user-1", BASE_CASE.dsReadStatus],
               [BASE_CASE.dsMessages[1], "user-1", BASE_CASE.dsReadStatus],
@@ -374,7 +419,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: BASE_CASE.readStatus,
             _loadSenderNamesReturns: BASE_CASE.senderNames,
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -387,7 +432,12 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [BASE_CASE.readStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.readStatus,
+            ],
             _isViewedCalledWith: [
               [BASE_CASE.messages[0], "user-1", BASE_CASE.readStatus],
               [BASE_CASE.messages[1], "user-1", BASE_CASE.readStatus],
@@ -417,7 +467,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: BASE_CASE.readStatus,
             _loadSenderNamesReturns: new Map([["user-1", "John Doe"]]),
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -430,7 +480,12 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [BASE_CASE.readStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.readStatus,
+            ],
             _isViewedCalledWith: [
               [BASE_CASE.messages[0], "user-1", BASE_CASE.readStatus],
               [BASE_CASE.messages[1], "user-1", BASE_CASE.readStatus],
@@ -460,7 +515,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: null,
             _loadSenderNamesReturns: BASE_CASE.senderNames,
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -473,7 +528,7 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [null],
+            _loadUnreadCountCalledWith: [CONVERSATION_TYPE.SRF, "app-1", "user-1", null],
             _isViewedCalledWith: [
               [BASE_CASE.messages[0], "user-1", null],
               [BASE_CASE.messages[1], "user-1", null],
@@ -510,7 +565,7 @@ describe("MessageService", () => {
             },
             _loadSenderNamesReturns: BASE_CASE.senderNames,
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 1,
+            _loadUnreadCountReturns: 1,
             _isViewedReturns: [false, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -523,7 +578,10 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
               {
                 userID: "user-1",
                 conversationType: "SRF",
@@ -572,6 +630,54 @@ describe("MessageService", () => {
             },
           },
         },
+        {
+          name: "should return the unread count from the conversation's messages when the read-status row is stale",
+          input: {
+            params: BASE_CASE.params,
+            context: BASE_CASE.context,
+            _parsePaginationReturns: BASE_CASE.page,
+            _authorizeReadReturns: { target: BASE_CASE.srfTarget, hasSendPermission: true },
+            listByConversationReturns: BASE_CASE.staleMessages,
+            countByConversationReturns: 2,
+            findByUserAndConversationReturns: BASE_CASE.staleReadStatus,
+            _loadSenderNamesReturns: BASE_CASE.senderNames,
+            _getSendStateReturns: BASE_CASE.openState,
+            _loadUnreadCountReturns: 1,
+            _isViewedReturns: [true, false],
+            _toMessageResponseReturns: BASE_CASE.responses,
+          },
+          expected: {
+            _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
+            _parsePaginationCalledWith: [100, 0],
+            _authorizeReadCalledWith: [BASE_CASE.context.userInfo, CONVERSATION_TYPE.SRF, "app-1"],
+            listByConversationCalledWith: [CONVERSATION_TYPE.SRF, "app-1", BASE_CASE.page],
+            countByConversationCalledWith: [CONVERSATION_TYPE.SRF, "app-1"],
+            findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
+            _loadSenderNamesCalledWith: [["user-1", "user-2"]],
+            _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.staleReadStatus,
+            ],
+            _isViewedCalledWith: [
+              [BASE_CASE.staleMessages[0], "user-1", BASE_CASE.staleReadStatus],
+              [BASE_CASE.staleMessages[1], "user-1", BASE_CASE.staleReadStatus],
+            ],
+            _toMessageResponseCalledWith: [
+              [BASE_CASE.staleMessages[0], "John Doe", true],
+              [BASE_CASE.staleMessages[1], "Jane Roe", false],
+            ],
+            result: {
+              total: 2,
+              unreadCount: 1,
+              canSend: true,
+              readOnlyReason: null,
+              messages: BASE_CASE.responses,
+            },
+          },
+        },
       ];
 
       it.each(coreCases)("$name", runCase);
@@ -591,7 +697,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: null,
             _loadSenderNamesReturns: new Map(),
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
           },
           expected: {
             _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
@@ -602,7 +708,7 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [[]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [null],
+            _loadUnreadCountCalledWith: [CONVERSATION_TYPE.SRF, "app-1", "user-1", null],
             _isViewedCalled: false,
             _toMessageResponseCalled: false,
             result: { total: 0, unreadCount: 0, canSend: true, readOnlyReason: null, messages: [] },
@@ -625,7 +731,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: BASE_CASE.readStatus,
             _loadSenderNamesReturns: new Map(),
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
           },
           expected: {
             _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
@@ -640,7 +746,12 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [[]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [BASE_CASE.readStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.readStatus,
+            ],
             _isViewedCalled: false,
             _toMessageResponseCalled: false,
             result: { total: 2, unreadCount: 0, canSend: true, readOnlyReason: null, messages: [] },
@@ -676,7 +787,7 @@ describe("MessageService", () => {
             findByUserAndConversationReturns: BASE_CASE.readStatus,
             _loadSenderNamesReturns: BASE_CASE.senderNames,
             _getSendStateReturns: BASE_CASE.openState,
-            _countUnreadReturns: 0,
+            _loadUnreadCountReturns: 0,
             _isViewedReturns: [true, true],
             _toMessageResponseReturns: BASE_CASE.responses,
           },
@@ -689,7 +800,12 @@ describe("MessageService", () => {
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2", "user-1"]],
             _getSendStateCalledWith: [CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget, true],
-            _countUnreadCalledWith: [BASE_CASE.readStatus],
+            _loadUnreadCountCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              "app-1",
+              "user-1",
+              BASE_CASE.readStatus,
+            ],
             _isViewedCalledWith: [
               [BASE_CASE.messages[0], "user-1", BASE_CASE.readStatus],
               [BASE_CASE.messages[1], "user-1", BASE_CASE.readStatus],
@@ -789,7 +905,7 @@ describe("MessageService", () => {
         findByUserAndConversationReturns: BASE_CASE.readStatus,
         _loadSenderNamesReturns: BASE_CASE.senderNames,
         _getSendStateReturns: BASE_CASE.openState,
-        _countUnreadReturns: 0,
+        _loadUnreadCountReturns: 0,
         _isViewedReturns: [true, true],
         _toMessageResponseReturns: BASE_CASE.responses,
       };
