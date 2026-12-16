@@ -1,4 +1,5 @@
 const APPLICATION_STATUS = require("./application-constants");
+const ERROR = require("./error-constants");
 const { FEATURE_FLAGS } = require("./feature-flag-constants");
 const SUBMISSION_STATUS = require("./submission-constants");
 
@@ -69,8 +70,8 @@ const MESSAGES_PAGE_SIZE_MAX = 100;
  * @type {Readonly<Object<string, string>>}
  */
 const MESSAGE_READ_ONLY_REASON = Object.freeze({
-  NOT_SAVED: "Messages can be sent after the Submission Request is saved.",
-  CLOSED: "Messages can no longer be sent for this conversation.",
+  NOT_SAVED: ERROR.MESSAGE.NOT_SAVED,
+  CLOSED: ERROR.MESSAGE.INVALID_STATE,
   VIEW_ONLY: "You have view-only access to this conversation.",
 });
 

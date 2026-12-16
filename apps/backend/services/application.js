@@ -497,8 +497,25 @@ class Application {
             _id: application._id,
             applicantID: application.applicantID,
             status: application.status,
+            sequenceNumber: application.sequenceNumber ?? 1,
             pendingConditions,
         };
+    }
+
+    /**
+     * Loads the applicant of each SRF in one read, for checking access to many conversations at once.
+     * Does not check the caller's permission; the messaging service does.
+     * @param {string[]} applicationIDs SRF (application revision) _ids, which are also conversation IDs
+     * @returns {Promise<Map<string, string|null>>} applicant per existing SRF; missing SRFs are left out
+     */
+    async getConversationApplicants(applicationIDs) {
+        const applicants = new Map();
+        if (!applicationIDs?.length) {
+            return applicants;
+        }
+        const rows = (await this.applicationDAO.findApplicantIDsByIds(applicationIDs)) ?? [];
+        rows.forEach((row) => applicants.set(row._id, row.applicantID ?? null));
+        return applicants;
     }
 
     /**

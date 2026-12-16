@@ -369,8 +369,12 @@ const ERROR = {
     FEATURE_DISABLED: "Messaging is not currently available.",
     INVALID_PERMISSION: "You do not have permission to perform this action.",
     INVALID_STATE: "Messages can no longer be sent for this conversation.",
+    NOT_SAVED: "Messages can be sent after the Submission Request is saved.",
+    INVALID_MESSAGE_ID: "A message ID is required.",
     INVALID_PAGINATION:
       "Invalid pagination: first must be between 0 and 100, and offset must be 0 or more.",
+    INVALID_SEQUENCE_NUMBER:
+      "Invalid latestSeenSequenceNumber: it must be a whole number, 0 or more.",
     EMPTY_MESSAGE: "The message cannot be empty.",
     MESSAGE_TOO_LONG: "The message cannot exceed $item$ characters.",
     INVALID_MESSAGE_CONTENT: "The message content is invalid.",

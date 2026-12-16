@@ -78,13 +78,14 @@ describe("MessageService", () => {
       } else {
         jest.spyOn(service, "getMessage").mockResolvedValue(input.getMessageReturns);
       }
-      if (input._verifyEnabledRejects) {
+      if (input._verifyAnyEnabledRejects) {
         jest
-          .spyOn(service, "_verifyEnabled")
-          .mockRejectedValue(new Error(input._verifyEnabledRejects));
+          .spyOn(service, "_verifyAnyEnabled")
+          .mockRejectedValue(new Error(input._verifyAnyEnabledRejects));
       } else {
-        jest.spyOn(service, "_verifyEnabled").mockResolvedValue(undefined);
+        jest.spyOn(service, "_verifyAnyEnabled").mockResolvedValue(undefined);
       }
+      jest.spyOn(service, "_isEnabled").mockResolvedValue(input._isEnabledReturns ?? true);
       if (input._authorizeReadRejects) {
         jest
           .spyOn(service, "_authorizeRead")
@@ -107,7 +108,8 @@ describe("MessageService", () => {
       const result = await service.getMessageByID(input.params, input.context);
       // Assert
       expect(service.getMessage).toHaveBeenCalledWith(...expected.getMessageCalledWith);
-      expect(service._verifyEnabled).toHaveBeenCalledWith(...expected._verifyEnabledCalledWith);
+      expect(service._verifyAnyEnabled).toHaveBeenCalledTimes(1);
+      expect(service._isEnabled).toHaveBeenCalledWith(...expected._isEnabledCalledWith);
       expect(service._authorizeRead).toHaveBeenCalledWith(...expected._authorizeReadCalledWith);
       expect(messageReadStatusDAO.findByUserAndConversation).toHaveBeenCalledWith(
         ...expected.findByUserAndConversationCalledWith
@@ -136,7 +138,7 @@ describe("MessageService", () => {
           },
           expected: {
             getMessageCalledWith: ["msg-1"],
-            _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
+            _isEnabledCalledWith: [CONVERSATION_TYPE.SRF],
             _authorizeReadCalledWith: [BASE_CASE.context.userInfo, CONVERSATION_TYPE.SRF, "app-1"],
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2"]],
@@ -166,7 +168,7 @@ describe("MessageService", () => {
           },
           expected: {
             getMessageCalledWith: ["msg-3"],
-            _verifyEnabledCalledWith: [CONVERSATION_TYPE.DATA_SUBMISSION],
+            _isEnabledCalledWith: [CONVERSATION_TYPE.DATA_SUBMISSION],
             _authorizeReadCalledWith: [
               BASE_CASE.context.userInfo,
               CONVERSATION_TYPE.DATA_SUBMISSION,
@@ -197,7 +199,7 @@ describe("MessageService", () => {
           },
           expected: {
             getMessageCalledWith: ["msg-1"],
-            _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
+            _isEnabledCalledWith: [CONVERSATION_TYPE.SRF],
             _authorizeReadCalledWith: [BASE_CASE.context.userInfo, CONVERSATION_TYPE.SRF, "app-1"],
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2"]],
@@ -220,7 +222,7 @@ describe("MessageService", () => {
           },
           expected: {
             getMessageCalledWith: ["msg-1"],
-            _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
+            _isEnabledCalledWith: [CONVERSATION_TYPE.SRF],
             _authorizeReadCalledWith: [BASE_CASE.context.userInfo, CONVERSATION_TYPE.SRF, "app-1"],
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2"]],
@@ -243,7 +245,7 @@ describe("MessageService", () => {
           },
           expected: {
             getMessageCalledWith: ["msg-1"],
-            _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
+            _isEnabledCalledWith: [CONVERSATION_TYPE.SRF],
             _authorizeReadCalledWith: [BASE_CASE.context.userInfo, CONVERSATION_TYPE.SRF, "app-1"],
             findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
             _loadSenderNamesCalledWith: [["user-2"]],
@@ -273,9 +275,9 @@ describe("MessageService", () => {
           input: {
             params: { _id: "" },
             context: BASE_CASE.context,
-            getMessageRejects: "MessageID cannot be null",
+            getMessageRejects: ERROR.MESSAGE.INVALID_MESSAGE_ID,
           },
-          expected: { error: "MessageID cannot be null" },
+          expected: { error: ERROR.MESSAGE.INVALID_MESSAGE_ID },
         },
         {
           name: "should throw when the session is not initialized",
@@ -287,14 +289,24 @@ describe("MessageService", () => {
           expected: { error: "Session is not initialized" },
         },
         {
-          name: "should throw when messaging is disabled for the message's conversation type",
+          name: "should throw the feature-disabled error when messaging is off for every type",
           input: {
             params: BASE_CASE.params,
             context: BASE_CASE.context,
             getMessageReturns: BASE_CASE.message,
-            _verifyEnabledRejects: ERROR.MESSAGE.FEATURE_DISABLED,
+            _verifyAnyEnabledRejects: ERROR.MESSAGE.FEATURE_DISABLED,
           },
           expected: { error: ERROR.MESSAGE.FEATURE_DISABLED },
+        },
+        {
+          name: "should throw the permission error when messaging is off for the message's conversation type",
+          input: {
+            params: BASE_CASE.params,
+            context: BASE_CASE.context,
+            getMessageReturns: BASE_CASE.message,
+            _isEnabledReturns: false,
+          },
+          expected: { error: ERROR.MESSAGE.INVALID_PERMISSION },
         },
         {
           name: "should throw when the user may not read the message's conversation",
@@ -319,6 +331,39 @@ describe("MessageService", () => {
     });
 
     describe("comprehensive", () => {
+      const orderCases = [
+        {
+          name: "should not look up the message when messaging is off for every type",
+          input: {
+            params: BASE_CASE.params,
+            context: BASE_CASE.context,
+            getMessageReturns: BASE_CASE.message,
+            _verifyAnyEnabledRejects: ERROR.MESSAGE.FEATURE_DISABLED,
+          },
+          expected: { getMessageCalled: false, _authorizeReadCalled: false },
+        },
+        {
+          name: "should not check access when messaging is off for the message's conversation type",
+          input: {
+            params: BASE_CASE.params,
+            context: BASE_CASE.context,
+            getMessageReturns: BASE_CASE.message,
+            _isEnabledReturns: false,
+          },
+          expected: { getMessageCalled: true, _authorizeReadCalled: false },
+        },
+      ];
+
+      it.each(orderCases)("$name", async ({ input, expected }) => {
+        // Arrange
+        arrangeCollaborators(input);
+        // Act
+        await service.getMessageByID(input.params, input.context).catch(() => {});
+        // Assert
+        expect(service.getMessage.mock.calls.length > 0).toBe(expected.getMessageCalled);
+        expect(service._authorizeRead.mock.calls.length > 0).toBe(expected._authorizeReadCalled);
+      });
+
       const comprehensiveCases = [
         {
           name: "should not modify the params",

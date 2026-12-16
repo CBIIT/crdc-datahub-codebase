@@ -157,6 +157,123 @@ function toMessageResponse(message, senderName, viewed) {
   };
 }
 
+/**
+ * The sequence number to mark read: the latest when none is requested, otherwise the request,
+ * capped at the latest.
+ * @param {number|null|undefined} requested Client-supplied number
+ * @param {number} latestSequenceNumber Highest sequence number in the conversation
+ * @returns {number}
+ * @throws {Error} INVALID_SEQUENCE_NUMBER when the request is not a whole number, 0 or more
+ */
+function resolveSeenSequenceNumber(requested, latestSequenceNumber) {
+  if (requested === null || requested === undefined) {
+    return latestSequenceNumber;
+  }
+  if (!Number.isInteger(requested) || requested < 0) {
+    throw new Error(ERROR.MESSAGE.INVALID_SEQUENCE_NUMBER);
+  }
+  return Math.min(requested, latestSequenceNumber);
+}
+
+/**
+ * The last read sequence number of a read-status row, 0 when there is none.
+ * @param {object|null|undefined} readStatus The user's read-status row
+ * @returns {number}
+ */
+function getLastReadSequenceNumber(readStatus) {
+  const lastRead = readStatus?.lastReadSequenceNumber;
+  return typeof lastRead === "number" && !Number.isNaN(lastRead) ? lastRead : 0;
+}
+
+/**
+ * Unread messages according to a read-status row: latest minus last read, never negative.
+ * @param {object|null|undefined} readStatus The user's read-status row
+ * @returns {number}
+ */
+function countUnreadFromRow(readStatus) {
+  const latest = readStatus?.latestSequenceNumber;
+  if (typeof latest !== "number" || Number.isNaN(latest)) {
+    return 0;
+  }
+  return Math.max(0, latest - getLastReadSequenceNumber(readStatus));
+}
+
+/**
+ * Builds the unread summary: the total and the conversations, newest first.
+ * @param {object[]|null|undefined} conversations Entries with unreadCount and latestUnreadAt
+ * @returns {{ totalUnread: number, conversations: object[] }}
+ */
+function toUnreadSummary(conversations) {
+  const list = conversations ?? [];
+  return {
+    totalUnread: list.reduce((sum, entry) => sum + entry.unreadCount, 0),
+    conversations: list
+      .map(({ conversationType, conversationID, unreadCount, latestUnreadAt }) => ({
+        conversationType,
+        conversationID,
+        unreadCount,
+        latestUnreadAt,
+      }))
+      .sort((a, b) => new Date(b.latestUnreadAt) - new Date(a.latestUnreadAt)),
+  };
+}
+
+/**
+ * True when the user owns the SRF and has submission_request:view own or all scope.
+ * @param {UserScope} viewScope The user's submission_request:view scope
+ * @param {string} userID The user's ID
+ * @param {string|null|undefined} applicantID The SRF's applicant
+ * @returns {boolean}
+ */
+function isSrfOwner(viewScope, userID, applicantID) {
+  return (
+    Boolean(applicantID) &&
+    userID === applicantID &&
+    !viewScope.isNoneScope() &&
+    (viewScope.isOwnScope() || viewScope.isAllScope())
+  );
+}
+
+/**
+ * True when the user has submission_request:review all scope (none scope is a denial).
+ * @param {UserScope} reviewScope The user's submission_request:review scope
+ * @returns {boolean}
+ */
+function isSrfReviewer(reviewScope) {
+  return !reviewScope.isNoneScope() && reviewScope.isAllScope();
+}
+
+/**
+ * True when the user's submission_request:view scope lets them see the SRF: all scope, or own scope
+ * when they are the applicant.
+ * @param {UserScope} viewScope The user's submission_request:view scope
+ * @param {string} userID The user's ID
+ * @param {string|null|undefined} applicantID The SRF's applicant
+ * @returns {boolean}
+ */
+function hasSrfViewAccess(viewScope, userID, applicantID) {
+  if (viewScope.isNoneScope()) {
+    return false;
+  }
+  if (viewScope.isAllScope()) {
+    return true;
+  }
+  return viewScope.isOwnScope() && Boolean(applicantID) && userID === applicantID;
+}
+
+/**
+ * True when the user can read the SRF conversation: a reviewer, or anyone with view access to the
+ * SRF (which includes the owner).
+ * @param {UserScope} viewScope The user's submission_request:view scope
+ * @param {UserScope} reviewScope The user's submission_request:review scope
+ * @param {string} userID The user's ID
+ * @param {string|null|undefined} applicantID The SRF's applicant
+ * @returns {boolean}
+ */
+function canReadSrf(viewScope, reviewScope, userID, applicantID) {
+  return isSrfReviewer(reviewScope) || hasSrfViewAccess(viewScope, userID, applicantID);
+}
+
 class MessageService {
   // Pure helpers exposed on the instance so a caller or test can replace them on one service.
   _parsePagination = parsePagination;
@@ -166,6 +283,16 @@ class MessageService {
   _isViewed = isViewed;
 
   _toMessageResponse = toMessageResponse;
+
+  _resolveSeenSequenceNumber = resolveSeenSequenceNumber;
+
+  _getLastReadSequenceNumber = getLastReadSequenceNumber;
+
+  _countUnreadFromRow = countUnreadFromRow;
+
+  _toUnreadSummary = toUnreadSummary;
+
+  _canReadSrf = canReadSrf;
 
   /**
    * @param {object} authorizationService Resolves permission scopes for a user
@@ -217,8 +344,10 @@ class MessageService {
     if (!target || !(await this._canSend(userInfo, conversationType, target))) {
       throw new Error(ERROR.MESSAGE.INVALID_PERMISSION);
     }
-    if (!acceptsMessages(conversationType, target)) {
-      throw new Error(ERROR.MESSAGE.INVALID_STATE);
+    // Permission was checked just above, so the only reasons left are the conversation's status.
+    const { canSend, readOnlyReason } = this._getSendState(conversationType, target, true);
+    if (!canSend) {
+      throw new Error(readOnlyReason);
     }
 
     const message = await this.messageDAO.createMessage({
@@ -243,7 +372,7 @@ class MessageService {
    * with the total, the caller's unread count and whether the caller can send now.
    * @param {{ conversationType: string, conversationID: string, first?: number, offset?: number }} params GraphQL arguments
    * @param {object} context GraphQL context with userInfo
-   * @returns {Promise<{ total: number, unreadCount: number, canSend: boolean, readOnlyReason: string|null, messages: object[] }>}
+   * @returns {Promise<{ total: number, unreadCount: number, canSend: boolean, readOnlyReason: string|null, srfSequenceNumber: number|null, messages: object[] }>}
    * @throws {Error} When the session is not initialized, messaging is off, the pagination is invalid,
    *   or the conversation does not exist or the caller cannot read it (same error for both)
    */
@@ -287,7 +416,9 @@ class MessageService {
         this._isViewed(m, userInfo._id, readStatus)
       )
     );
-    return { total, unreadCount, canSend, readOnlyReason, messages: responses };
+    const srfSequenceNumber =
+      conversationType === CONVERSATION_TYPE.SRF ? (target.sequenceNumber ?? null) : null;
+    return { total, unreadCount, canSend, readOnlyReason, srfSequenceNumber, messages: responses };
   }
 
   /**
@@ -295,18 +426,23 @@ class MessageService {
    * @param {{ _id: string }} params GraphQL arguments
    * @param {object} context GraphQL context with userInfo
    * @returns {Promise<object>} The message with senderName, viewed and attachments
-   * @throws {Error} When the session is not initialized, the ID is invalid, messaging is off, or the
-   *   message does not exist or the caller cannot read its conversation (same error for both)
+   * @throws {Error} When the session is not initialized, the ID is missing, messaging is off for every
+   *   type, or the message does not exist, its type's messaging is off, or the caller cannot read its
+   *   conversation (same error for those three)
    */
   async getMessageByID(params, context) {
     verifySession(context).verifyInitialized();
     const { userInfo } = context;
+    await this._verifyAnyEnabled();
     const message = await this.getMessage(params?._id);
     if (!message) {
       throw new Error(ERROR.MESSAGE.INVALID_PERMISSION);
     }
     const { conversationType, conversationID } = message;
-    await this._verifyEnabled(conversationType);
+    // Reported like a missing message, so the error does not reveal that the ID exists.
+    if (!(await this._isEnabled(conversationType))) {
+      throw new Error(ERROR.MESSAGE.INVALID_PERMISSION);
+    }
     await this._authorizeRead(userInfo, conversationType, conversationID);
     const readStatus = await this.messageReadStatusDAO.findByUserAndConversation(
       userInfo._id,
@@ -319,6 +455,286 @@ class MessageService {
       names.get(message.senderID) ?? null,
       this._isViewed(message, userInfo._id, readStatus)
     );
+  }
+
+  /**
+   * GraphQL resolver for markMessagesViewed. Marks a conversation read up to a sequence number
+   * (default: all) for the caller.
+   * @param {{ conversationType: string, conversationID: string, latestSeenSequenceNumber?: number }} params GraphQL arguments
+   * @param {object} context GraphQL context with userInfo
+   * @returns {Promise<number>} Messages from other users newly marked as viewed
+   * @throws {Error} When the session is not initialized, messaging is off, the caller cannot read the
+   *   conversation, or the sequence number is invalid
+   */
+  async markMessagesViewed(params, context) {
+    verifySession(context).verifyInitialized();
+    const { userInfo } = context;
+    const { conversationType, conversationID, latestSeenSequenceNumber } = params || {};
+    await this._verifyEnabled(conversationType);
+    await this._authorizeRead(userInfo, conversationType, conversationID);
+    const readStatus = await this.messageReadStatusDAO.findByUserAndConversation(
+      userInfo._id,
+      conversationType,
+      conversationID
+    );
+    if (!readStatus) {
+      return 0;
+    }
+    const latest = await this.messageDAO.getLatestSequenceNumber(conversationType, conversationID);
+    const resolved = this._resolveSeenSequenceNumber(latestSeenSequenceNumber, latest);
+    // The previous mark comes from the write itself, so concurrent calls never count the same
+    // messages twice.
+    const { found, previousLastReadSequenceNumber: previous } =
+      await this.messageReadStatusDAO.markRead(
+        userInfo._id,
+        conversationType,
+        conversationID,
+        resolved,
+        getCurrentTime()
+      );
+    if (!found || resolved <= previous) {
+      return 0;
+    }
+    return this.messageDAO.countUnreadInRange(
+      conversationType,
+      conversationID,
+      userInfo._id,
+      previous,
+      resolved
+    );
+  }
+
+  /**
+   * GraphQL resolver for getUnreadMessageSummary. Unread totals per conversation, from the read-status rows.
+   * @param {object} params GraphQL arguments (none)
+   * @param {object} context GraphQL context with userInfo
+   * @returns {Promise<{ totalUnread: number, conversations: object[] }>}
+   */
+  async getUnreadMessageSummary(params, context) {
+    verifySession(context).verifyInitialized();
+    const conversations = await this._loadUnreadConversations(context.userInfo);
+    return this._toUnreadSummary(conversations);
+  }
+
+  /**
+   * GraphQL resolver for getUnreadMessages. One page of the caller's unread messages across all
+   * conversations, newest first, with the exact total.
+   * @param {{ first?: number, offset?: number }} params GraphQL arguments
+   * @param {object} context GraphQL context with userInfo
+   * @returns {Promise<{ total: number, messages: object[] }>}
+   * @throws {Error} When the session is not initialized or the pagination is invalid
+   */
+  async getUnreadMessages(params, context) {
+    verifySession(context).verifyInitialized();
+    const { userInfo } = context;
+    const page = this._parsePagination(params?.first, params?.offset);
+    const conversations = await this._loadUnreadConversations(userInfo);
+    if (conversations.length === 0) {
+      return { total: 0, messages: [] };
+    }
+    const scopes = conversations.map(
+      ({ conversationType, conversationID, afterSequenceNumber }) => ({
+        conversationType,
+        conversationID,
+        afterSequenceNumber,
+      })
+    );
+    const [total, messages] = await Promise.all([
+      this.messageDAO.countUnreadForConversations(userInfo._id, scopes),
+      this.messageDAO.listUnreadForUser(userInfo._id, scopes, page),
+    ]);
+    const names = await this._loadSenderNames(messages.map((m) => m.senderID));
+    return {
+      total,
+      messages: messages.map((m) =>
+        this._toMessageResponse(m, names.get(m.senderID) ?? null, false)
+      ),
+    };
+  }
+
+  /**
+   * The caller's conversations with unread messages, newest first, limited to those whose messaging
+   * is on and that the caller can still read. A conversation whose access check fails is logged and
+   * left out.
+   * @param {object} user Session user
+   * @returns {Promise<{ conversationType: string, conversationID: string, unreadCount: number, latestUnreadAt: Date, afterSequenceNumber: number }[]>}
+   */
+  async _loadUnreadConversations(user) {
+    const rows = (await this.messageReadStatusDAO.listUnviewedByUser(user._id)) ?? [];
+    const withUnread = rows
+      .map((row) => ({ row, unreadCount: this._countUnreadFromRow(row) }))
+      .filter(({ unreadCount }) => unreadCount > 0);
+    const types = [...new Set(withUnread.map(({ row }) => row.conversationType))];
+    const enabledTypes = new Set();
+    await Promise.all(
+      types.map(async (type) => {
+        if (await this._isEnabled(type)) {
+          enabledTypes.add(type);
+        }
+      })
+    );
+    const candidates = withUnread.filter(({ row }) => enabledTypes.has(row.conversationType));
+    if (candidates.length === 0) {
+      return [];
+    }
+    const readable = await this._filterReadableConversations(
+      user,
+      candidates.map(({ row }) => row)
+    );
+    return candidates
+      .filter((_, index) => readable[index])
+      .map(({ row, unreadCount }) => ({
+        conversationType: row.conversationType,
+        conversationID: row.conversationID,
+        unreadCount,
+        latestUnreadAt: row.latestMessageAt,
+        afterSequenceNumber: this._getLastReadSequenceNumber(row),
+      }));
+  }
+
+  /**
+   * Whether the user can read each conversation, in row order. SRF conversations are checked
+   * together: the user's scopes once and the SRF owners in one read. Data Submission conversations
+   * are checked one at a time. A failed check is logged and its conversations count as unreadable.
+   * @param {object} user Session user
+   * @param {{ conversationType: string, conversationID: string }[]} rows Read-status rows
+   * @returns {Promise<boolean[]>}
+   */
+  async _filterReadableConversations(user, rows) {
+    const srfIDs = rows
+      .filter((row) => row.conversationType === CONVERSATION_TYPE.SRF)
+      .map((row) => row.conversationID);
+    let readableSrfIDs = new Set();
+    if (srfIDs.length > 0) {
+      try {
+        readableSrfIDs = await this._readableSrfConversations(user, srfIDs);
+      } catch (error) {
+        console.error("Failed to check access to SRF conversations with unread messages:", {
+          error: error.message,
+          conversationCount: srfIDs.length,
+        });
+      }
+    }
+    return Promise.all(
+      rows.map(async (row) => {
+        if (row.conversationType === CONVERSATION_TYPE.SRF) {
+          return readableSrfIDs.has(row.conversationID);
+        }
+        try {
+          return (
+            (await this._canReadConversation(user, row.conversationType, row.conversationID)) ===
+            true
+          );
+        } catch (error) {
+          console.error("Failed to check access to a conversation with unread messages:", {
+            error: error.message,
+            conversationType: row.conversationType,
+            conversationID: row.conversationID,
+          });
+          return false;
+        }
+      })
+    );
+  }
+
+  /**
+   * The SRF conversations the user can read, out of the given ones. Looks up the user's SRF view and
+   * review scopes once and the SRF owners in one read; SRFs that no longer exist are left out.
+   * @param {object} user Session user
+   * @param {string[]} conversationIDs SRF (application revision) IDs
+   * @returns {Promise<Set<string>>}
+   */
+  async _readableSrfConversations(user, conversationIDs) {
+    if (!conversationIDs?.length) {
+      return new Set();
+    }
+    const [viewScopes, reviewScopes] = await Promise.all([
+      this._getPermissionScope(user, SUBMISSION_REQUEST.VIEW),
+      this._getPermissionScope(user, SUBMISSION_REQUEST.REVIEW),
+    ]);
+    const viewScope = UserScope.create(viewScopes);
+    const reviewScope = UserScope.create(reviewScopes);
+    const viewCanGrant =
+      !viewScope.isNoneScope() && (viewScope.isAllScope() || viewScope.isOwnScope());
+    if (!viewCanGrant && !isSrfReviewer(reviewScope)) {
+      return new Set();
+    }
+    const applicants = await this.applicationService.getConversationApplicants(conversationIDs);
+    return new Set(
+      conversationIDs.filter(
+        (id) =>
+          applicants.has(id) &&
+          this._canReadSrf(viewScope, reviewScope, user?._id, applicants.get(id))
+      )
+    );
+  }
+
+  /**
+   * The user's scopes for a permission. With a memo, each permission is looked up once and the
+   * result reused; a memo must only ever hold one user's scopes and should live for one check.
+   * @param {object} user User whose scopes are resolved
+   * @param {string} permission Permission name
+   * @param {Map<string, Promise<object[]>>} [memo] Lookups already made for this user
+   * @returns {Promise<object[]>}
+   */
+  async _getPermissionScope(user, permission, memo) {
+    if (!memo) {
+      return this.authorizationService.getPermissionScope(user, permission);
+    }
+    if (!memo.has(permission)) {
+      memo.set(permission, this.authorizationService.getPermissionScope(user, permission));
+    }
+    return memo.get(permission);
+  }
+
+  /**
+   * True when the user can read the conversation: anyone who can send, plus users with view access.
+   * @param {object} user Session user
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @param {string} conversationID SRF or Data Submission ID
+   * @returns {Promise<boolean>}
+   */
+  async _canReadConversation(user, conversationType, conversationID) {
+    const target = await this._loadConversationTarget(conversationType, conversationID);
+    if (!target) {
+      return false;
+    }
+    const memo = new Map();
+    if (await this._canSend(user, conversationType, target, memo)) {
+      return true;
+    }
+    return this._hasViewPermission(user, conversationType, target, memo);
+  }
+
+  /**
+   * True when messaging is on for the conversation type. An unknown type is off.
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @returns {Promise<boolean>}
+   */
+  async _isEnabled(conversationType) {
+    if (!Object.hasOwn(MESSAGING_FEATURE_FLAG, conversationType)) {
+      return false;
+    }
+    return (
+      (await this.configurationService.isFeatureEnabled(
+        MESSAGING_FEATURE_FLAG[conversationType]
+      )) === true
+    );
+  }
+
+  /**
+   * Rejects the call when messaging is switched off for every conversation type. Used before the
+   * conversation type is known.
+   * @returns {Promise<void>}
+   * @throws {Error} FEATURE_DISABLED when no conversation type has messaging on
+   */
+  async _verifyAnyEnabled() {
+    const enabled = await Promise.all(
+      Object.keys(MESSAGING_FEATURE_FLAG).map((type) => this._isEnabled(type))
+    );
+    if (!enabled.includes(true)) {
+      throw new Error(ERROR.MESSAGE.FEATURE_DISABLED);
+    }
   }
 
   /**
@@ -335,10 +751,11 @@ class MessageService {
     if (!target) {
       throw new Error(ERROR.MESSAGE.INVALID_PERMISSION);
     }
-    if (await this._canSend(user, conversationType, target)) {
+    const memo = new Map();
+    if (await this._canSend(user, conversationType, target, memo)) {
       return { target, hasSendPermission: true };
     }
-    if (!(await this._hasViewPermission(user, conversationType, target))) {
+    if (!(await this._hasViewPermission(user, conversationType, target, memo))) {
       throw new Error(ERROR.MESSAGE.INVALID_PERMISSION);
     }
     return { target, hasSendPermission: false };
@@ -349,13 +766,14 @@ class MessageService {
    * @param {object} user Session user
    * @param {string} conversationType CONVERSATION_TYPE value
    * @param {object} target SRF conversation target or Data Submission document
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>}
    */
-  async _hasViewPermission(user, conversationType, target) {
+  async _hasViewPermission(user, conversationType, target, memo) {
     if (conversationType === CONVERSATION_TYPE.SRF) {
-      return this._checkViewMessagePermissions(user, target.applicantID);
+      return this._checkViewMessagePermissions(user, target.applicantID, memo);
     }
-    return this._canViewSubmission(user, target);
+    return this._canViewSubmission(user, target, memo);
   }
 
   /**
@@ -363,19 +781,14 @@ class MessageService {
    * scope when they are the applicant.
    * @param {object} user Session user
    * @param {string} applicantID The SRF's applicant
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>}
    */
-  async _checkViewMessagePermissions(user, applicantID) {
+  async _checkViewMessagePermissions(user, applicantID, memo) {
     const viewScope = UserScope.create(
-      await this.authorizationService.getPermissionScope(user, SUBMISSION_REQUEST.VIEW)
+      await this._getPermissionScope(user, SUBMISSION_REQUEST.VIEW, memo)
     );
-    if (viewScope.isNoneScope()) {
-      return false;
-    }
-    if (viewScope.isAllScope()) {
-      return true;
-    }
-    return viewScope.isOwnScope() && Boolean(applicantID) && user?._id === applicantID;
+    return hasSrfViewAccess(viewScope, user?._id, applicantID);
   }
 
   /**
@@ -392,9 +805,12 @@ class MessageService {
     if (!readStatus) {
       return 0;
     }
-    const lastRead = readStatus.lastReadSequenceNumber;
-    const after = typeof lastRead === "number" && !Number.isNaN(lastRead) ? lastRead : 0;
-    return this.messageDAO.countUnreadForUser(conversationType, conversationID, userID, after);
+    return this.messageDAO.countUnreadForUser(
+      conversationType,
+      conversationID,
+      userID,
+      this._getLastReadSequenceNumber(readStatus)
+    );
   }
 
   /**
@@ -457,44 +873,34 @@ class MessageService {
    * @param {object} user Session user
    * @param {string} conversationType CONVERSATION_TYPE value
    * @param {object} target SRF conversation target or Data Submission document
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>}
    */
-  async _canSend(user, conversationType, target) {
+  async _canSend(user, conversationType, target, memo) {
     if (conversationType === CONVERSATION_TYPE.SRF) {
-      return this._checkSendMessagePermissions(user, target.applicantID);
+      return this._checkSendMessagePermissions(user, target.applicantID, memo);
     }
-    return this._checkSendMessagePermissionsForSubmission(user, target);
+    return this._checkSendMessagePermissionsForSubmission(user, target, memo);
   }
 
   /**
    * Checks whether the user is authorized to send a message as the owner or a reviewer.
    * @param user {{_id: string, role: string, permissions: string[], studies: {_id: string}[], dataCommons: string[]}} - the current user
    * @param applicantID {string} - the applicant the message concerns
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>} true if the user has permission to send a message, false otherwise
    */
-  async _checkSendMessagePermissions(user, applicantID) {
-    // Applicant case: submission_request:view with own or all scope, and user is the applicant
-    const viewScopes = await this.authorizationService.getPermissionScope(
-      user,
-      SUBMISSION_REQUEST.VIEW
+  async _checkSendMessagePermissions(user, applicantID, memo) {
+    const viewScope = UserScope.create(
+      await this._getPermissionScope(user, SUBMISSION_REQUEST.VIEW, memo)
     );
-    const viewScope = UserScope.create(viewScopes);
-    const isOwner =
-      Boolean(applicantID) &&
-      user?._id === applicantID &&
-      !viewScope.isNoneScope() &&
-      (viewScope.isOwnScope() || viewScope.isAllScope());
-    if (isOwner) {
+    if (isSrfOwner(viewScope, user?._id, applicantID)) {
       return true;
     }
-
-    // Reviewer case: submission_request:review with all scope (none scope is a denial)
-    const reviewScopes = await this.authorizationService.getPermissionScope(
-      user,
-      SUBMISSION_REQUEST.REVIEW
+    const reviewScope = UserScope.create(
+      await this._getPermissionScope(user, SUBMISSION_REQUEST.REVIEW, memo)
     );
-    const reviewScope = UserScope.create(reviewScopes);
-    return !reviewScope.isNoneScope() && reviewScope.isAllScope();
+    return isSrfReviewer(reviewScope);
   }
 
   /**
@@ -503,13 +909,17 @@ class MessageService {
    * Users with only data_submission:view cannot send.
    * @param {object} user Session user
    * @param {object} submission Data Submission document
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>}
    */
-  async _checkSendMessagePermissionsForSubmission(user, submission) {
+  async _checkSendMessagePermissionsForSubmission(user, submission, memo) {
     if (!user?._id || !submission) {
       return false;
     }
-    if (submission.submitterID === user._id && (await this._canViewSubmission(user, submission))) {
+    if (
+      submission.submitterID === user._id &&
+      (await this._canViewSubmission(user, submission, memo))
+    ) {
       return true;
     }
     const editableCollaboratorIDs = Collaborators.createCollaborators(
@@ -518,17 +928,18 @@ class MessageService {
     if (editableCollaboratorIDs.includes(user._id) && collaboratorCanEdit(user, submission)) {
       return true;
     }
-    return this._hasSubmissionScope(user, DATA_SUBMISSION.REVIEW, submission);
+    return this._hasSubmissionScope(user, DATA_SUBMISSION.REVIEW, submission, memo);
   }
 
   /**
    * True when the user's data_submission:view scope covers the submission.
    * @param {object} user User with _id, role, permissions, studies and dataCommons
    * @param {object} submission Data Submission document
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>}
    */
-  async _canViewSubmission(user, submission) {
-    return this._hasSubmissionScope(user, DATA_SUBMISSION.VIEW, submission);
+  async _canViewSubmission(user, submission, memo) {
+    return this._hasSubmissionScope(user, DATA_SUBMISSION.VIEW, submission, memo);
   }
 
   /**
@@ -536,12 +947,13 @@ class MessageService {
    * @param {object} user User with _id, role, permissions, studies and dataCommons
    * @param {string} permission DATA_SUBMISSION permission name
    * @param {object} submission Data Submission document
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
    * @returns {Promise<boolean>}
    */
-  async _hasSubmissionScope(user, permission, submission) {
+  async _hasSubmissionScope(user, permission, submission, memo) {
     const normalizedUser = { ...user, studies: toStudyObjects(user.studies) };
     const scope = UserScope.create(
-      await this.authorizationService.getPermissionScope(normalizedUser, permission)
+      await this._getPermissionScope(normalizedUser, permission, memo)
     );
     return (
       !scope.isNoneScope() &&
@@ -641,9 +1053,15 @@ class MessageService {
     return [...new Set(viewerIDs)];
   }
 
+  /**
+   * Loads one message by ID.
+   * @param {string} messageID Message _id
+   * @returns {Promise<object|null>} null when no message has the ID
+   * @throws {Error} INVALID_MESSAGE_ID when the ID is missing or not a string
+   */
   async getMessage(messageID) {
     if (!messageID || typeof messageID !== "string") {
-      throw new Error("MessageID cannot be null");
+      throw new Error(ERROR.MESSAGE.INVALID_MESSAGE_ID);
     }
     return this.messageDAO.findById(messageID);
   }

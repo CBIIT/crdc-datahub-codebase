@@ -69,7 +69,7 @@ describe("MessageService", () => {
             _checkViewMessagePermissionsReturns: true,
           },
           expected: {
-            _checkViewMessagePermissionsCalledWith: [BASE_CASE.user, "user-1"],
+            _checkViewMessagePermissionsCalledWith: [BASE_CASE.user, "user-1", undefined],
             _canViewSubmissionCalled: false,
             result: true,
           },
@@ -88,7 +88,7 @@ describe("MessageService", () => {
             _checkViewMessagePermissionsReturns: false,
           },
           expected: {
-            _checkViewMessagePermissionsCalledWith: [BASE_CASE.user, "user-1"],
+            _checkViewMessagePermissionsCalledWith: [BASE_CASE.user, "user-1", undefined],
             _canViewSubmissionCalled: false,
             result: false,
           },
@@ -105,7 +105,7 @@ describe("MessageService", () => {
             _canViewSubmissionReturns: true,
           },
           expected: {
-            _canViewSubmissionCalledWith: [BASE_CASE.user, BASE_CASE.submission],
+            _canViewSubmissionCalledWith: [BASE_CASE.user, BASE_CASE.submission, undefined],
             _checkViewMessagePermissionsCalled: false,
             result: true,
           },
@@ -117,7 +117,7 @@ describe("MessageService", () => {
             _canViewSubmissionReturns: false,
           },
           expected: {
-            _canViewSubmissionCalledWith: [BASE_CASE.user, BASE_CASE.submission],
+            _canViewSubmissionCalledWith: [BASE_CASE.user, BASE_CASE.submission, undefined],
             _checkViewMessagePermissionsCalled: false,
             result: false,
           },
@@ -144,7 +144,7 @@ describe("MessageService", () => {
             _checkViewMessagePermissionsReturns: false,
           },
           expected: {
-            _checkViewMessagePermissionsCalledWith: [BASE_CASE.user, undefined],
+            _checkViewMessagePermissionsCalledWith: [BASE_CASE.user, undefined, undefined],
             _canViewSubmissionCalled: false,
             result: false,
           },
@@ -161,7 +161,7 @@ describe("MessageService", () => {
             _canViewSubmissionReturns: false,
           },
           expected: {
-            _canViewSubmissionCalledWith: [BASE_CASE.user, BASE_CASE.submission],
+            _canViewSubmissionCalledWith: [BASE_CASE.user, BASE_CASE.submission, undefined],
             _checkViewMessagePermissionsCalled: false,
             result: false,
           },
@@ -169,6 +169,38 @@ describe("MessageService", () => {
       ];
 
       it.each(edgeCasesDataSubmission)("$name", runDataSubmissionCase);
+    });
+
+    describe("scope memo", () => {
+      const memoCases = [
+        {
+          name: "should pass the memo to the SRF view check",
+          input: {
+            args: [BASE_CASE.user, "SRF", BASE_CASE.srfTarget],
+            method: "_checkViewMessagePermissions",
+          },
+          expected: { memoIndex: 2 },
+        },
+        {
+          name: "should pass the memo to the Data Submission view check",
+          input: {
+            args: [BASE_CASE.user, "DATA_SUBMISSION", BASE_CASE.submission],
+            method: "_canViewSubmission",
+          },
+          expected: { memoIndex: 2 },
+        },
+      ];
+
+      it.each(memoCases)("$name", async ({ input, expected }) => {
+        // Arrange
+        jest.spyOn(service, "_checkViewMessagePermissions").mockResolvedValue(true);
+        jest.spyOn(service, "_canViewSubmission").mockResolvedValue(true);
+        const memo = new Map();
+        // Act
+        await service._hasViewPermission(...input.args, memo);
+        // Assert
+        expect(service[input.method].mock.calls[0][expected.memoIndex]).toBe(memo);
+      });
     });
   });
 });

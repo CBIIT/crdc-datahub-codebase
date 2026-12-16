@@ -93,7 +93,7 @@ describe("MessageService", () => {
           name: "should return true without checking review when the owner can view the submission",
           input: { args: [BASE_CASE.owner, BASE_CASE.submission], _canViewSubmissionReturns: true },
           expected: {
-            _canViewSubmissionCalledWith: [BASE_CASE.owner, BASE_CASE.submission],
+            _canViewSubmissionCalledWith: [BASE_CASE.owner, BASE_CASE.submission, undefined],
             _hasSubmissionScopeCalled: false,
             result: true,
           },
@@ -159,6 +159,7 @@ describe("MessageService", () => {
               BASE_CASE.reviewer,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: true,
           },
@@ -174,6 +175,7 @@ describe("MessageService", () => {
               BASE_CASE.reviewer,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: false,
           },
@@ -189,6 +191,7 @@ describe("MessageService", () => {
               BASE_CASE.noAccess,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: false,
           },
@@ -205,6 +208,7 @@ describe("MessageService", () => {
               BASE_CASE.owner,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: true,
           },
@@ -221,6 +225,7 @@ describe("MessageService", () => {
               BASE_CASE.owner,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: false,
           },
@@ -236,6 +241,7 @@ describe("MessageService", () => {
               BASE_CASE.demotedEditor,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: true,
           },
@@ -251,6 +257,7 @@ describe("MessageService", () => {
               BASE_CASE.demotedEditor,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: false,
           },
@@ -266,6 +273,7 @@ describe("MessageService", () => {
               BASE_CASE.offStudyEditor,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: false,
           },
@@ -303,6 +311,7 @@ describe("MessageService", () => {
                 dataCommons: "CDS",
                 status: "In Progress",
               },
+              undefined,
             ],
             result: true,
           },
@@ -396,6 +405,42 @@ describe("MessageService", () => {
         await expect(
           service._checkSendMessagePermissionsForSubmission(...input.args)
         ).rejects.toThrow(expected.error);
+      });
+    });
+
+    describe("scope memo", () => {
+      const memoCases = [
+        {
+          name: "should pass the memo to the owner's view check",
+          input: {
+            args: [BASE_CASE.owner, BASE_CASE.submission],
+            _canViewSubmissionReturns: true,
+            method: "_canViewSubmission",
+          },
+          expected: { memoIndex: 2 },
+        },
+        {
+          name: "should pass the memo to the review scope check",
+          input: {
+            args: [BASE_CASE.reviewer, BASE_CASE.submission],
+            _canViewSubmissionReturns: false,
+            method: "_hasSubmissionScope",
+          },
+          expected: { memoIndex: 3 },
+        },
+      ];
+
+      it.each(memoCases)("$name", async ({ input, expected }) => {
+        // Arrange
+        jest
+          .spyOn(service, "_canViewSubmission")
+          .mockResolvedValue(input._canViewSubmissionReturns);
+        jest.spyOn(service, "_hasSubmissionScope").mockResolvedValue(true);
+        const memo = new Map();
+        // Act
+        await service._checkSendMessagePermissionsForSubmission(...input.args, memo);
+        // Assert
+        expect(service[input.method].mock.calls[0][expected.memoIndex]).toBe(memo);
       });
     });
   });

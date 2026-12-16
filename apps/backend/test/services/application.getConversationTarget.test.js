@@ -23,6 +23,7 @@ describe("Application", () => {
         applicantID: "owner-1",
         status: IN_REVIEW,
         studyName: "Study One",
+        sequenceNumber: 2,
         history: [],
       },
       approvedApplication: {
@@ -30,6 +31,7 @@ describe("Application", () => {
         applicantID: "owner-1",
         status: APPROVED,
         studyName: "Study One",
+        sequenceNumber: 2,
         history: [],
       },
     };
@@ -92,6 +94,7 @@ describe("Application", () => {
               _id: "app-1",
               applicantID: "owner-1",
               status: IN_REVIEW,
+              sequenceNumber: 2,
               pendingConditions: [],
             },
           },
@@ -122,6 +125,7 @@ describe("Application", () => {
               _id: "app-1",
               applicantID: "owner-1",
               status: APPROVED,
+              sequenceNumber: 2,
               pendingConditions: ["Pending dbGaP ID"],
             },
           },
@@ -142,6 +146,7 @@ describe("Application", () => {
               _id: "app-1",
               applicantID: "owner-1",
               status: APPROVED,
+              sequenceNumber: 2,
               pendingConditions: [],
             },
           },
@@ -169,6 +174,7 @@ describe("Application", () => {
               _id: "app-1",
               applicantID: "owner-1",
               status: APPROVED,
+              sequenceNumber: 2,
               pendingConditions: [],
             },
           },
@@ -192,6 +198,7 @@ describe("Application", () => {
               _id: "app-1",
               applicantID: "owner-1",
               status: APPROVED,
+              sequenceNumber: 2,
               pendingConditions: [],
             },
           },
@@ -218,6 +225,7 @@ describe("Application", () => {
               _id: "app-1",
               applicantID: undefined,
               status: IN_REVIEW,
+              sequenceNumber: 1,
               pendingConditions: [],
             },
           },
@@ -225,6 +233,32 @@ describe("Application", () => {
       ];
 
       it.each(edgeCasesWhenNotApproved)("$name", runNotApprovedCase);
+
+      const edgeCasesWhenNoSequenceNumber = [
+        {
+          name: "should return sequence number 1 when the stored SRF has none",
+          input: {
+            applicationID: BASE_CASE.applicationID,
+            findByIdReturns: { _id: "app-1", applicantID: "owner-1", status: IN_REVIEW },
+            _isApprovedApplicationReturns: false,
+          },
+          expected: {
+            findByIdCalledWith: [BASE_CASE.applicationID],
+            _isApprovedApplicationCalledWith: [
+              { _id: "app-1", applicantID: "owner-1", status: IN_REVIEW },
+            ],
+            result: {
+              _id: "app-1",
+              applicantID: "owner-1",
+              status: IN_REVIEW,
+              sequenceNumber: 1,
+              pendingConditions: [],
+            },
+          },
+        },
+      ];
+
+      it.each(edgeCasesWhenNoSequenceNumber)("$name", runNotApprovedCase);
 
       const edgeCasesWhenNotFound = [
         {
