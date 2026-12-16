@@ -6,7 +6,7 @@ const { MESSAGE_COLLECTION } = require("../../crdc-datahub-database-drivers/data
 
 /**
  * Embedded schema for file attachments. Written only in the message insert, after the
- * files have uploaded and been verified (upload-first; see 3896 decisions D11).
+ * files have uploaded and been verified (upload-first), so a message never exists without its files.
  */
 const messageAttachmentSchema = new mongoose.Schema({
   _id: {
