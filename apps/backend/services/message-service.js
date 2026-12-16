@@ -21,7 +21,12 @@ const { UserScope } = require("../domain/user-scope");
 const { formatName } = require("../utility/format-name");
 const { validateMarkdownContent } = require("../utility/markdown-content-validator");
 const { replaceErrorString } = require("../utility/string-util");
-const { userHasValidScope, Collaborators } = require("../utility/submission-access");
+const {
+  userScopeCoversSubmission,
+  toStudyObjects,
+  collaboratorCanEdit,
+  Collaborators,
+} = require("../utility/submission-access");
 const { verifySession } = require("../verifier/user-info-verifier");
 
 /**
@@ -236,7 +241,7 @@ class MessageService {
     const editableCollaboratorIDs = Collaborators.createCollaborators(
       submission.collaborators
     ).getEditableCollaboratorIDs();
-    if (editableCollaboratorIDs.includes(user._id)) {
+    if (editableCollaboratorIDs.includes(user._id) && collaboratorCanEdit(user, submission)) {
       return true;
     }
     return this._hasSubmissionScope(user, DATA_SUBMISSION.REVIEW, submission);
@@ -260,12 +265,19 @@ class MessageService {
    * @returns {Promise<boolean>}
    */
   async _hasSubmissionScope(user, permission, submission) {
+    const normalizedUser = { ...user, studies: toStudyObjects(user.studies) };
     const scope = UserScope.create(
-      await this.authorizationService.getPermissionScope(user, permission)
+      await this.authorizationService.getPermissionScope(normalizedUser, permission)
     );
     return (
       !scope.isNoneScope() &&
-      userHasValidScope(user._id, scope, user.studies, user.dataCommons, submission)
+      userScopeCoversSubmission(
+        user._id,
+        scope,
+        normalizedUser.studies,
+        user.dataCommons,
+        submission
+      )
     );
   }
 
@@ -347,7 +359,9 @@ class MessageService {
     if (collaboratorIDs.length > 0) {
       const collaborators = await this.userDAO.findManyByIds(collaboratorIDs);
       collaborators
-        .filter((user) => user?.userStatus === USER.STATUSES.ACTIVE)
+        .filter(
+          (user) => user?.userStatus === USER.STATUSES.ACTIVE && collaboratorCanEdit(user, target)
+        )
         .forEach((user) => viewerIDs.push(user._id));
     }
     return [...new Set(viewerIDs)];

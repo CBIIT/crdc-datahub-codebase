@@ -177,7 +177,14 @@ describe("MessageService", () => {
             args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
             findActiveViewerCandidatesReturns: [BASE_CASE.owner, BASE_CASE.admin],
             canViewByUserID: { "owner-1": true, "admin-1": true },
-            findManyByIdsReturns: [{ _id: "editor-1", userStatus: USER.STATUSES.ACTIVE }],
+            findManyByIdsReturns: [
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "Submitter",
+                studies: [{ _id: "study-1" }],
+              },
+            ],
           },
           expected: {
             findActiveViewerCandidatesCalledWith: [
@@ -237,7 +244,14 @@ describe("MessageService", () => {
             args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
             findActiveViewerCandidatesReturns: [{ _id: "editor-1", role: "Submitter" }],
             canViewByUserID: { "editor-1": true },
-            findManyByIdsReturns: [{ _id: "editor-1", userStatus: USER.STATUSES.ACTIVE }],
+            findManyByIdsReturns: [
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "Submitter",
+                studies: [{ _id: "study-1" }],
+              },
+            ],
           },
           expected: {
             findActiveViewerCandidatesCalledWith: [
@@ -249,6 +263,112 @@ describe("MessageService", () => {
             ],
             findManyByIdsCalledWith: [["editor-1"]],
             result: ["editor-1"],
+          },
+        },
+        {
+          name: "should leave out an active Can Edit collaborator who is no longer a Submitter",
+          input: {
+            args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
+            findActiveViewerCandidatesReturns: [BASE_CASE.owner],
+            canViewByUserID: { "owner-1": true },
+            findManyByIdsReturns: [
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "User",
+                studies: [{ _id: "study-1" }],
+              },
+            ],
+          },
+          expected: {
+            findActiveViewerCandidatesCalledWith: [
+              DATA_SUBMISSION.VIEW,
+              { ownerID: "owner-1", studyID: "study-1", dataCommons: "CDS" },
+            ],
+            _canViewSubmissionCalls: [[BASE_CASE.owner, BASE_CASE.submission]],
+            findManyByIdsCalledWith: [["editor-1"]],
+            result: ["owner-1"],
+          },
+        },
+        {
+          name: "should leave out an active Can Edit collaborator who is no longer assigned to the study",
+          input: {
+            args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
+            findActiveViewerCandidatesReturns: [BASE_CASE.owner],
+            canViewByUserID: { "owner-1": true },
+            findManyByIdsReturns: [
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "Submitter",
+                studies: [{ _id: "study-2" }],
+              },
+            ],
+          },
+          expected: {
+            findActiveViewerCandidatesCalledWith: [
+              DATA_SUBMISSION.VIEW,
+              { ownerID: "owner-1", studyID: "study-1", dataCommons: "CDS" },
+            ],
+            _canViewSubmissionCalls: [[BASE_CASE.owner, BASE_CASE.submission]],
+            findManyByIdsCalledWith: [["editor-1"]],
+            result: ["owner-1"],
+          },
+        },
+        {
+          name: "should list an active Can Edit collaborator whose study assignment is a legacy study ID",
+          input: {
+            args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
+            findActiveViewerCandidatesReturns: [BASE_CASE.owner],
+            canViewByUserID: { "owner-1": true },
+            findManyByIdsReturns: [
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "Submitter",
+                studies: ["study-1"],
+              },
+            ],
+          },
+          expected: {
+            findActiveViewerCandidatesCalledWith: [
+              DATA_SUBMISSION.VIEW,
+              { ownerID: "owner-1", studyID: "study-1", dataCommons: "CDS" },
+            ],
+            _canViewSubmissionCalls: [[BASE_CASE.owner, BASE_CASE.submission]],
+            findManyByIdsCalledWith: [["editor-1"]],
+            result: ["owner-1", "editor-1"],
+          },
+        },
+        {
+          name: "should still list a former collaborator whose own view scope covers the submission",
+          input: {
+            args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
+            findActiveViewerCandidatesReturns: [
+              BASE_CASE.owner,
+              { _id: "editor-1", role: "Federal Lead" },
+            ],
+            canViewByUserID: { "owner-1": true, "editor-1": true },
+            findManyByIdsReturns: [
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "Federal Lead",
+                studies: [{ _id: "study-1" }],
+              },
+            ],
+          },
+          expected: {
+            findActiveViewerCandidatesCalledWith: [
+              DATA_SUBMISSION.VIEW,
+              { ownerID: "owner-1", studyID: "study-1", dataCommons: "CDS" },
+            ],
+            _canViewSubmissionCalls: [
+              [BASE_CASE.owner, BASE_CASE.submission],
+              [{ _id: "editor-1", role: "Federal Lead" }, BASE_CASE.submission],
+            ],
+            findManyByIdsCalledWith: [["editor-1"]],
+            result: ["owner-1", "editor-1"],
           },
         },
       ];
@@ -348,7 +468,15 @@ describe("MessageService", () => {
             args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
             findActiveViewerCandidatesReturns: [],
             canViewByUserID: {},
-            findManyByIdsReturns: [null, { _id: "editor-1", userStatus: USER.STATUSES.ACTIVE }],
+            findManyByIdsReturns: [
+              null,
+              {
+                _id: "editor-1",
+                userStatus: USER.STATUSES.ACTIVE,
+                role: "Submitter",
+                studies: [{ _id: "study-1" }],
+              },
+            ],
           },
           expected: {
             findActiveViewerCandidatesCalledWith: [
@@ -358,6 +486,26 @@ describe("MessageService", () => {
             _canViewSubmissionCalls: [],
             findManyByIdsCalledWith: [["editor-1"]],
             result: ["editor-1"],
+          },
+        },
+        {
+          name: "should leave out an active Can Edit collaborator with no study assignments",
+          input: {
+            args: [CONVERSATION_TYPE.DATA_SUBMISSION, BASE_CASE.submission],
+            findActiveViewerCandidatesReturns: [],
+            canViewByUserID: {},
+            findManyByIdsReturns: [
+              { _id: "editor-1", userStatus: USER.STATUSES.ACTIVE, role: "Submitter" },
+            ],
+          },
+          expected: {
+            findActiveViewerCandidatesCalledWith: [
+              DATA_SUBMISSION.VIEW,
+              { ownerID: "owner-1", studyID: "study-1", dataCommons: "CDS" },
+            ],
+            _canViewSubmissionCalls: [],
+            findManyByIdsCalledWith: [["editor-1"]],
+            result: [],
           },
         },
       ];

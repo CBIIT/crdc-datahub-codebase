@@ -21,6 +21,19 @@ describe("MessageService", () => {
     const BASE_CASE = {
       owner: { _id: "user-1", role: "Submitter", studies: [{ _id: "study-1" }], dataCommons: [] },
       editor: { _id: "user-2", role: "Submitter", studies: [{ _id: "study-1" }], dataCommons: [] },
+      demotedEditor: {
+        _id: "user-2",
+        role: "User",
+        studies: [{ _id: "study-1" }],
+        dataCommons: [],
+      },
+      offStudyEditor: {
+        _id: "user-2",
+        role: "Submitter",
+        studies: [{ _id: "study-2" }],
+        dataCommons: [],
+      },
+      legacyEditor: { _id: "user-2", role: "Submitter", studies: ["study-1"], dataCommons: [] },
       noAccess: {
         _id: "user-3",
         role: "Submitter",
@@ -112,6 +125,15 @@ describe("MessageService", () => {
             result: true,
           },
         },
+        {
+          name: "should return true without checking scopes when a Can Edit collaborator's study assignment is a legacy study ID",
+          input: { args: [BASE_CASE.legacyEditor, BASE_CASE.submission] },
+          expected: {
+            _canViewSubmissionCalled: false,
+            _hasSubmissionScopeCalled: false,
+            result: true,
+          },
+        },
       ];
 
       it.each(coreCasesWhenCollaborator)("$name", async ({ input, expected }) => {
@@ -197,6 +219,51 @@ describe("MessageService", () => {
           expected: {
             _hasSubmissionScopeCalledWith: [
               BASE_CASE.owner,
+              DATA_SUBMISSION.REVIEW,
+              BASE_CASE.submission,
+            ],
+            result: false,
+          },
+        },
+        {
+          name: "should use the review check and return true when a Can Edit collaborator is no longer a Submitter but has review scope",
+          input: {
+            args: [BASE_CASE.demotedEditor, BASE_CASE.submission],
+            _hasSubmissionScopeReturns: true,
+          },
+          expected: {
+            _hasSubmissionScopeCalledWith: [
+              BASE_CASE.demotedEditor,
+              DATA_SUBMISSION.REVIEW,
+              BASE_CASE.submission,
+            ],
+            result: true,
+          },
+        },
+        {
+          name: "should return false when a Can Edit collaborator is no longer a Submitter and has no review scope",
+          input: {
+            args: [BASE_CASE.demotedEditor, BASE_CASE.submission],
+            _hasSubmissionScopeReturns: false,
+          },
+          expected: {
+            _hasSubmissionScopeCalledWith: [
+              BASE_CASE.demotedEditor,
+              DATA_SUBMISSION.REVIEW,
+              BASE_CASE.submission,
+            ],
+            result: false,
+          },
+        },
+        {
+          name: "should return false when a Can Edit collaborator is no longer assigned to the study and has no review scope",
+          input: {
+            args: [BASE_CASE.offStudyEditor, BASE_CASE.submission],
+            _hasSubmissionScopeReturns: false,
+          },
+          expected: {
+            _hasSubmissionScopeCalledWith: [
+              BASE_CASE.offStudyEditor,
               DATA_SUBMISSION.REVIEW,
               BASE_CASE.submission,
             ],
