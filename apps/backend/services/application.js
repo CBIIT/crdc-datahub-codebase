@@ -1440,8 +1440,8 @@ class Application {
             .state([IN_REVIEW, SUBMITTED]);
         // auto upgrade version
         application.version = await this._getApplicationVersionByStatus(application.status, application.version);
-        const isCommentDisabled = await this.configurationService.isFeatureEnabled(FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT);
-        const comment = isCommentDisabled ? null : document.comment;
+        const isInquireWithoutCommentEnabled = await this.configurationService.isFeatureEnabled(FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT);
+        const comment = isInquireWithoutCommentEnabled ? null : document.comment;
         const history = HistoryEventBuilder.createEvent(context.userInfo._id, INQUIRED, comment);
         const updated = await this.applicationDAO.update({
             _id: application._id,
@@ -1451,7 +1451,9 @@ class Application {
             version: application.version,
             history: [...(application.history || []), history]
         });
-        await sendEmails.inquireApplication(this.notificationService, this.userService, application, comment);
+        if (!isInquireWithoutCommentEnabled) {
+            await sendEmails.inquireApplication(this.notificationService, this.userService, application, comment);
+        }
         if (updated) {
             const log = UpdateApplicationStateEvent.create(context.userInfo._id, context.userInfo.email, context.userInfo.IDP, application._id, application.status, INQUIRED);
             const promises = [

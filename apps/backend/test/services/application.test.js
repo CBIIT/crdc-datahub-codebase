@@ -3103,19 +3103,13 @@ describe("Application", () => {
       );
     });
 
-    it("leaves the comment out of the email to the applicant when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
+    it("does not send email when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
       setEnabledFeatureFlags(mockConfigurationService, [FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT]);
       app.getApplicationById = jest.fn().mockResolvedValue(makeApplication());
 
-      await app.inquireApplication({ _id: "app1", comment: "Please clarify" }, context);
+      await app.inquireApplication({ _id: "app1" }, context);
 
-      expect(mockNotificationsService.inquireQuestionNotification).toHaveBeenCalledWith(
-        "submitter@test.com",
-        expect.any(Array),
-        expect.any(Array),
-        expect.objectContaining({ reviewComments: null }),
-        {}
-      );
+      expect(mockNotificationsService.inquireQuestionNotification).not.toHaveBeenCalled();
     });
 
     it("clears the review comment left by an earlier inquiry when the isSRFInquireWithoutCommentEnabled_4007 flag is on", async () => {
