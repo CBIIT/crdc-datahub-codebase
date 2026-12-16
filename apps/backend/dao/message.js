@@ -17,10 +17,28 @@ class MessageDAO extends MongooseGenericDAO {
    * Messages in one conversation, oldest first.
    * @param {string} conversationType CONVERSATION_TYPE value
    * @param {string} conversationID SRF or Data Submission conversation ID
+   * @param {{ skip?: number, limit?: number }} [page] Only the keys given are applied
    * @returns {Promise<object[]>}
    */
-  async listByConversation(conversationType, conversationID) {
-    return this.findMany({ conversationType, conversationID }, { sort: { sequenceNumber: 1 } });
+  async listByConversation(conversationType, conversationID, page = {}) {
+    const options = { sort: { sequenceNumber: 1 } };
+    if (page.skip !== undefined) {
+      options.skip = page.skip;
+    }
+    if (page.limit !== undefined) {
+      options.limit = page.limit;
+    }
+    return this.findMany({ conversationType, conversationID }, options);
+  }
+
+  /**
+   * Number of messages in one conversation.
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @param {string} conversationID SRF or Data Submission conversation ID
+   * @returns {Promise<number>}
+   */
+  async countByConversation(conversationType, conversationID) {
+    return this.count({ conversationType, conversationID });
   }
 
   /**
