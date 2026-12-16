@@ -1200,7 +1200,8 @@ type Mutation {
         pendingImageDeIdentification: Boolean = false
     ): Application
     rejectApplication (_id: ID!, comment: String!): Application
-    inquireApplication (_id: ID!, comment: String!): Application
+    "The comment is ignored when isSRFInquireWithoutCommentEnabled_4007 is on."
+    inquireApplication (_id: ID!, comment: String): Application
 
     cancelApplication (_id: ID!, comment: String!): Application
     restoreApplication (_id: ID!, comment: String!): Application
