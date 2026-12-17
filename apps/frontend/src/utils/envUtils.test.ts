@@ -150,64 +150,56 @@ describe("parseReleaseVersion cases", () => {
   });
 });
 
-describe("buildReleaseNotesUrl cases", () => {
+describe("buildStaticContentUrl cases", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.resetAllMocks();
   });
 
-  it.each([
-    ["prod", "prod"],
-    ["dev2", "dev2"],
-    ["QA2", "qa2"],
-    [" DEV2 ", "dev2"],
-  ])("should select the matching branch for tier %s", async (tier, branch) => {
-    vi.doMock("../env", () => ({
-      default: { VITE_DEV_TIER: tier },
-    }));
-
-    const { buildReleaseNotesUrl } = await import("./envUtils");
-
-    expect(buildReleaseNotesUrl()).toBe(
-      `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/${branch}/content/release-notes.md`
-    );
-  });
-
-  it.each([undefined, "", "not-a-build-tag", "3.7.0.123"])(
-    "should ignore the invalid application deployment tier %s",
+  it.each(["prod", "stage", "dev", "dev2", "qa2"])(
+    "should select the matching branch for tier %s",
     async (tier) => {
       vi.doMock("../env", () => ({
         default: { VITE_DEV_TIER: tier },
       }));
-      const { Logger } = await import("./logger");
-      vi.spyOn(Logger, "error").mockImplementation(() => {});
 
-      const { buildReleaseNotesUrl } = await import("./envUtils");
+      const { buildStaticContentUrl } = await import("./envUtils");
 
-      expect(buildReleaseNotesUrl()).toBe(
-        "https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/content/release-notes.md"
+      expect(buildStaticContentUrl("content/release-notes.md")).toBe(
+        `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/${tier}/content/release-notes.md`
+      );
+      expect(buildStaticContentUrl("config/version.json")).toBe(
+        `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/${tier}/config/version.json`
       );
     }
   );
 
-  it.each([undefined, "", "   ", 0, "dev/../../prod", "dev?ref=prod", "dev-2"])(
-    "should log an error and fall back to prod for missing or invalid tier %s",
-    async (tier) => {
-      vi.doMock("../env", () => ({ default: { VITE_DEV_TIER: tier } }));
+  it.each([
+    undefined,
+    "",
+    "   ",
+    0,
+    "QA2",
+    " dev2 ",
+    "dev/../../prod",
+    "dev?ref=prod",
+    "dev-2",
+    "3.7.0.123",
+  ])("should log an error and fall back to prod for missing or invalid tier %s", async (tier) => {
+    vi.doMock("../env", () => ({ default: { VITE_DEV_TIER: tier } }));
 
-      const { buildReleaseNotesUrl } = await import("./envUtils");
-      const { Logger } = await import("./logger");
-      const logError = vi.spyOn(Logger, "error").mockImplementation(() => {});
+    const { buildStaticContentUrl } = await import("./envUtils");
+    const { Logger } = await import("./logger");
+    const logError = vi.spyOn(Logger, "error").mockImplementation(() => {});
 
-      expect(buildReleaseNotesUrl()).toBe(
-        "https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/content/release-notes.md"
-      );
-      expect(logError).toHaveBeenCalledWith(
-        "buildReleaseNotesUrl: VITE_DEV_TIER is missing or invalid",
-        { VITE_DEV_TIER: tier }
-      );
-    }
-  );
+    expect(buildStaticContentUrl("config/version.json")).toBe(
+      "https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/config/version.json"
+    );
+    expect(logError).toHaveBeenCalledWith(
+      "buildStaticContentUrl: VITE_DEV_TIER is missing or invalid",
+      { VITE_DEV_TIER: tier }
+    );
+  });
 });
 
 describe("getCRDCBaseUrl cases", () => {
