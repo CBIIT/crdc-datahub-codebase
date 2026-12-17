@@ -127,8 +127,8 @@ class APIInvoker:
                 if status == 200:
                     results = response.json()
                     if isinstance(results, dict) and "errors" in results:
-                        self.log.error(f'Retrieve data element by cde code failed - {results.get("errors")[0].get("message")}.')
-                        return None
+                        self.log.error(f'Retrieve data element by cde code failed ({api_uri}) - {results.get("errors")[0].get("message")}.')
+                        results_list.append(None)
                     else:
                         results_list.append(results)
                 else:

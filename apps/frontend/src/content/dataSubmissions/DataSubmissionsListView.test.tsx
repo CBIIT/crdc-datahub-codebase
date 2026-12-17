@@ -10,9 +10,17 @@ import {
   ContextState as AuthContextState,
   Status as AuthStatus,
 } from "@/components/Contexts/AuthContext";
+import { DataModelsContext } from "@/components/Contexts/DataModelsContext";
+import {
+  FeatureFlagsContext,
+  FeatureFlagsCtxState,
+} from "@/components/Contexts/FeatureFlagsContext";
+import { NetriasUrlProvider } from "@/components/Contexts/NetriasUrlContext";
 import { SearchParamsProvider } from "@/components/Contexts/SearchParamsContext";
+import { DEFAULT_FEATURE_FLAGS, FeatureFlags } from "@/config/FeatureFlags";
 import { authCtxStateFactory } from "@/factories/auth/AuthCtxStateFactory";
 import { userFactory } from "@/factories/auth/UserFactory";
+import { dataModelsCtxStateFactory } from "@/factories/data-common/DataModelsCtxStateFactory";
 import { submissionFactory } from "@/factories/submission/SubmissionFactory";
 import { LIST_SUBMISSIONS, ListSubmissionsInput, ListSubmissionsResp } from "@/graphql";
 import { TestRouter, act, render, waitFor } from "@/test-utils";
@@ -23,6 +31,18 @@ type Submission = ListSubmissionsResp["listSubmissions"]["submissions"][number];
 
 const mockDownloadBlob = vi.fn();
 const mockFetchAllData = vi.fn();
+const mockFetch = vi.fn<typeof fetch>();
+const netriasUrl = "https://netrias.example.org/check";
+
+beforeEach(() => {
+  mockFetch.mockReset();
+  mockFetch.mockImplementation(() => Promise.resolve(new Response(netriasUrl)));
+  vi.stubGlobal("fetch", mockFetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 vi.mock("@/utils", async () => ({
   ...(await vi.importActual("@/utils")),
@@ -74,6 +94,8 @@ type ParentProps = {
   mocks?: MockedResponse[];
   initialEntries?: MemoryRouterProps["initialEntries"];
   role?: UserRole;
+  flags?: Partial<FeatureFlags>;
+  permissions?: AuthPermissions[];
   children: React.ReactNode;
 };
 
@@ -81,8 +103,14 @@ const TestParent: FC<ParentProps> = ({
   mocks = [getListSubmissionsMock([baseSubmission])],
   initialEntries = ["/data-submissions"],
   role = "Submitter",
+  flags = {},
+  permissions = ["data_submission:view"],
   children,
 }: ParentProps) => {
+  const featureFlags = useMemo<FeatureFlagsCtxState>(
+    () => ({ status: "LOADED", flags: { ...DEFAULT_FEATURE_FLAGS, ...flags } }),
+    [flags]
+  );
   const authState = useMemo<AuthContextState>(
     () =>
       authCtxStateFactory.build({
@@ -91,10 +119,10 @@ const TestParent: FC<ParentProps> = ({
         user: userFactory.build({
           _id: "current-user",
           role,
-          permissions: ["data_submission:view"],
+          permissions,
         }),
       }),
-    [role]
+    [role, permissions]
   );
 
   return (
@@ -102,7 +130,13 @@ const TestParent: FC<ParentProps> = ({
       <TestRouter initialEntries={initialEntries}>
         <SnackbarProvider>
           <AuthContext.Provider value={authState}>
-            <SearchParamsProvider>{children}</SearchParamsProvider>
+            <DataModelsContext.Provider value={dataModelsCtxStateFactory.build()}>
+              <FeatureFlagsContext.Provider value={featureFlags}>
+                <NetriasUrlProvider>
+                  <SearchParamsProvider>{children}</SearchParamsProvider>
+                </NetriasUrlProvider>
+              </FeatureFlagsContext.Provider>
+            </DataModelsContext.Provider>
           </AuthContext.Provider>
         </SnackbarProvider>
       </TestRouter>
@@ -150,6 +184,24 @@ describe("Accessibility", () => {
       expect(await axe(container)).toHaveNoViolations();
     });
   });
+
+  it("should have no accessibility violations with the pre-submission link enabled", async () => {
+    const { container, findByTestId, findByRole } = render(
+      <TestParent
+        flags={{ isNetriasEnabled: true }}
+        permissions={["data_submission:view", "data_submission:create"]}
+      >
+        <ListingView />
+      </TestParent>
+    );
+
+    await findByTestId("submission-name-cell-sub-123");
+    expect(await findByRole("link", { name: "Pre-Submission Check" })).toBeInTheDocument();
+
+    await act(async () => {
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
 });
 
 describe("Basic Functionality", () => {
@@ -159,6 +211,72 @@ describe("Basic Functionality", () => {
     mockDownloadBlob.mockReset();
     mockFetchAllData.mockReset();
     mockFetchAllData.mockResolvedValue([baseSubmission]);
+  });
+
+  it("should show the pre-submission link and description alongside the create button when enabled", async () => {
+    const { getByRole, getByText, findByTestId, findByRole } = render(
+      <TestParent
+        flags={{ isNetriasEnabled: true }}
+        permissions={["data_submission:view", "data_submission:create"]}
+      >
+        <ListingView />
+      </TestParent>
+    );
+
+    await findByTestId("submission-name-cell-sub-123");
+    const createButton = getByRole("button", { name: "Create a Data Submission" });
+    const link = await findByRole("link", { name: "Pre-Submission Check" });
+    expect(createButton).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", netriasUrl);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(link).getByTestId("OpenInNewIcon")).toBeInTheDocument();
+    expect(
+      getByText(
+        "The Pre-submission check is an optional activity to check whether your data meets CRDC data standards and uses the required controlled vocabulary, prior to starting the submission."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("should hide the pre-submission link and description when NETRIAS is disabled", async () => {
+    const { getByRole, queryByRole, queryByText, findByTestId } = render(
+      <TestParent
+        flags={{ isNetriasEnabled: false }}
+        permissions={["data_submission:view", "data_submission:create"]}
+      >
+        <ListingView />
+      </TestParent>
+    );
+
+    await findByTestId("submission-name-cell-sub-123");
+    expect(getByRole("button", { name: "Create a Data Submission" })).toBeInTheDocument();
+    expect(queryByRole("link", { name: "Pre-Submission Check" })).not.toBeInTheDocument();
+    expect(queryByText(/The Pre-submission check is an optional activity/)).not.toBeInTheDocument();
+  });
+
+  it("should show the pre-submission link to users who cannot create submissions", async () => {
+    const { findByTestId, findByRole, queryByRole } = render(
+      <TestParent flags={{ isNetriasEnabled: true }} permissions={["data_submission:view"]}>
+        <ListingView />
+      </TestParent>
+    );
+
+    await findByTestId("submission-name-cell-sub-123");
+    expect(queryByRole("button", { name: "Create a Data Submission" })).not.toBeInTheDocument();
+    expect(await findByRole("link", { name: "Pre-Submission Check" })).toBeInTheDocument();
+  });
+
+  it("should disable the pre-submission action until the URL is available", async () => {
+    mockFetch.mockImplementation(() => new Promise<Response>(() => {}));
+    const { findByTestId, getByRole, queryByRole } = render(
+      <TestParent flags={{ isNetriasEnabled: true }}>
+        <ListingView />
+      </TestParent>
+    );
+
+    await findByTestId("submission-name-cell-sub-123");
+    expect(getByRole("button", { name: "Pre-Submission Check" })).toBeDisabled();
+    expect(queryByRole("link", { name: "Pre-Submission Check" })).not.toBeInTheDocument();
   });
 
   it("should render banner and table without crashing", async () => {
@@ -402,5 +520,96 @@ describe("Implementation Requirements", () => {
     expect(within(tooltip).getByText("Deleted")).toBeInTheDocument();
     expect(within(tooltip).getByText("Data Submission ID:")).toBeInTheDocument();
     expect(within(tooltip).getByText("sub-999")).toBeInTheDocument();
+  });
+
+  it("should show the DataSync failed icon for a Completed submission whose file sync failed", async () => {
+    const submission: Submission = {
+      ...baseSubmission,
+      status: "Completed",
+      fileDataSyncStatus: "Failed",
+    };
+
+    const { findByLabelText } = render(
+      <TestParent mocks={[getListSubmissionsMock([submission])]}>
+        <ListingView />
+      </TestParent>
+    );
+
+    expect(await findByLabelText("DataSync failed!")).toBeVisible();
+  });
+
+  it("should show the DataSync failed icon for a Completed submission whose metadata sync failed", async () => {
+    const submission: Submission = {
+      ...baseSubmission,
+      status: "Completed",
+      metadataDataSyncStatus: "Failed",
+    };
+
+    const { findByLabelText } = render(
+      <TestParent mocks={[getListSubmissionsMock([submission])]}>
+        <ListingView />
+      </TestParent>
+    );
+
+    expect(await findByLabelText("DataSync failed!")).toBeVisible();
+  });
+
+  it("should not show the DataSync failed icon for a Completed submission whose syncs succeeded", async () => {
+    const submission: Submission = {
+      ...baseSubmission,
+      status: "Completed",
+      metadataDataSyncStatus: "Succeeded",
+      fileDataSyncStatus: "Succeeded",
+    };
+
+    const { findByTestId, queryByLabelText } = render(
+      <TestParent mocks={[getListSubmissionsMock([submission])]}>
+        <ListingView />
+      </TestParent>
+    );
+
+    await findByTestId("submission-name-cell-sub-123");
+
+    expect(queryByLabelText("DataSync failed!")).not.toBeInTheDocument();
+  });
+
+  it.each<SubmissionStatus>(["In Progress", "Submitted", "Released", "Canceled"])(
+    "should not show the DataSync failed icon for a %s submission even if a sync failed",
+    async (status) => {
+      const submission: Submission = {
+        ...baseSubmission,
+        status,
+        metadataDataSyncStatus: "Failed",
+        fileDataSyncStatus: "Failed",
+      };
+
+      const { findByTestId, queryByLabelText } = render(
+        <TestParent mocks={[getListSubmissionsMock([submission])]}>
+          <ListingView />
+        </TestParent>
+      );
+
+      await findByTestId("submission-name-cell-sub-123");
+
+      expect(queryByLabelText("DataSync failed!")).not.toBeInTheDocument();
+    }
+  );
+
+  it("should show the DataSync failed tooltip when hovering the icon", async () => {
+    const submission: Submission = {
+      ...baseSubmission,
+      status: "Completed",
+      fileDataSyncStatus: "Failed",
+    };
+
+    const { findByLabelText, findByRole } = render(
+      <TestParent mocks={[getListSubmissionsMock([submission])]}>
+        <ListingView />
+      </TestParent>
+    );
+
+    fireEvent.mouseOver(await findByLabelText("DataSync failed!"));
+
+    expect(await findByRole("tooltip")).toHaveTextContent("DataSync failed!");
   });
 });

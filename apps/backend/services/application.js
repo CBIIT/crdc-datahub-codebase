@@ -6,6 +6,7 @@ const {HistoryEventBuilder} = require("../domain/history-event");
 const {verifyApplication} = require("../verifier/application-verifier");
 const {verifySession} = require("../verifier/user-info-verifier");
 const ERROR = require("../constants/error-constants");
+const {FEATURE_FLAGS} = require("../constants/feature-flag-constants");
 const USER_CONSTANTS = require("../crdc-datahub-database-drivers/constants/user-constants");
 const {CreateApplicationEvent, UpdateApplicationStateEvent} = require("../crdc-datahub-database-drivers/domain/log-events");
 const ROLES = USER_CONSTANTS.USER.ROLES;
@@ -474,6 +475,48 @@ class Application {
         const { conditional, pendingConditions } = await this._computeConditionalApprovalFields(application.studyName);
         application.conditional = conditional;
         application.pendingConditions = pendingConditions;
+    }
+
+    /**
+     * Loads the SRF fields that messaging needs to authorize a message and decide whether the
+     * conversation is open. Does not check the caller's permission; the messaging service does.
+     * @param {string} applicationID SRF (application revision) _id, which is also the conversation ID
+     * @returns {Promise<{ _id: string, applicantID: string|undefined, status: string, pendingConditions: string[] }|null>}
+     *   null when the SRF does not exist
+     */
+    async getConversationTarget(applicationID) {
+        const application = applicationID ? await this.applicationDAO.findById(applicationID) : null;
+        if (!application) {
+            return null;
+        }
+        let pendingConditions = [];
+        if (this._isApprovedApplication(application)) {
+            const conditionalFields = await this._computeConditionalApprovalFields(application.studyName);
+            pendingConditions = conditionalFields.pendingConditions || [];
+        }
+        return {
+            _id: application._id,
+            applicantID: application.applicantID,
+            status: application.status,
+            sequenceNumber: application.sequenceNumber ?? 1,
+            pendingConditions,
+        };
+    }
+
+    /**
+     * Loads the applicant of each SRF in one read, for checking access to many conversations at once.
+     * Does not check the caller's permission; the messaging service does.
+     * @param {string[]} applicationIDs SRF (application revision) _ids, which are also conversation IDs
+     * @returns {Promise<Map<string, string|null>>} applicant per existing SRF; missing SRFs are left out
+     */
+    async getConversationApplicants(applicationIDs) {
+        const applicants = new Map();
+        if (!applicationIDs?.length) {
+            return applicants;
+        }
+        const rows = (await this.applicationDAO.findApplicantIDsByIds(applicationIDs)) ?? [];
+        rows.forEach((row) => applicants.set(row._id, row.applicantID ?? null));
+        return applicants;
     }
 
     /**
@@ -1414,16 +1457,20 @@ class Application {
             .state([IN_REVIEW, SUBMITTED]);
         // auto upgrade version
         application.version = await this._getApplicationVersionByStatus(application.status, application.version);
-        const history = HistoryEventBuilder.createEvent(context.userInfo._id, INQUIRED, document.comment);
+        const isInquireWithoutCommentEnabled = await this.configurationService.isFeatureEnabled(FEATURE_FLAGS.SRF_INQUIRE_WITHOUT_COMMENT);
+        const comment = isInquireWithoutCommentEnabled ? null : document.comment;
+        const history = HistoryEventBuilder.createEvent(context.userInfo._id, INQUIRED, comment);
         const updated = await this.applicationDAO.update({
             _id: application._id,
-            reviewComment: document.comment,
+            reviewComment: comment,
             status: INQUIRED,
             updatedAt: history.dateTime,
             version: application.version,
             history: [...(application.history || []), history]
         });
-        await sendEmails.inquireApplication(this.notificationService, this.userService, application, document?.comment);
+        if (!isInquireWithoutCommentEnabled) {
+            await sendEmails.inquireApplication(this.notificationService, this.userService, application, comment);
+        }
         if (updated) {
             const log = UpdateApplicationStateEvent.create(context.userInfo._id, context.userInfo.email, context.userInfo.IDP, application._id, application.status, INQUIRED);
             const promises = [

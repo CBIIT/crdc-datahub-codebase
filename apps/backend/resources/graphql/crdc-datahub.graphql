@@ -21,8 +21,8 @@ interface SubmissionInterface {
     metadataValidationStatus: String
     fileValidationStatus: String
     crossSubmissionStatus: String
-    metadataDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; API returns Not Started when stored value is missing, null, or empty
-    fileDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; API returns Not Started when stored value is missing, null, or empty
+    metadataDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; rollup never stores Stale (mapped to Failed); API returns Not Started when stored value is missing, null, or empty
+    fileDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; rollup never stores Stale (mapped to Failed); API returns Not Started when stored value is missing, null, or empty
     fileErrors: [QCResult]
     fileWarnings: [QCResult]
     history: [Event]
@@ -208,8 +208,8 @@ type Submission implements SubmissionInterface {
     metadataValidationStatus: String # [New, Validating, Passed, Error, Warning], new successfully uploaded batch will set it to "New"
     fileValidationStatus: String # [New, Validating, Passed, Error, Warning], new successfully uploaded batch will set it to "New"
     crossSubmissionStatus: String # [New, Validating, Passed, Error, Warning]
-    metadataDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; API returns Not Started when stored value is missing, null, or empty
-    fileDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; API returns Not Started when stored value is missing, null, or empty
+    metadataDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; rollup never stores Stale (mapped to Failed); API returns Not Started when stored value is missing, null, or empty
+    fileDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; rollup never stores Stale (mapped to Failed); API returns Not Started when stored value is missing, null, or empty
     fileErrors: [QCResult] # holds submission level file errors, e.g., extra files in S3 folder
     fileWarnings: [QCResult] # holds submission level file warnings
     history: [Event]
@@ -266,8 +266,8 @@ type SubmissionList implements SubmissionInterface {
     metadataValidationStatus: String # [New, Validating, Passed, Error, Warning], new successfully uploaded batch will set it to "New"
     fileValidationStatus: String # [New, Validating, Passed, Error, Warning], new successfully uploaded batch will set it to "New"
     crossSubmissionStatus: String # [New, Validating, Passed, Error, Warning]
-    metadataDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; API returns Not Started when stored value is missing, null, or empty
-    fileDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; API returns Not Started when stored value is missing, null, or empty
+    metadataDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; rollup never stores Stale (mapped to Failed); API returns Not Started when stored value is missing, null, or empty
+    fileDataSyncStatus: String # [Not Started, In Progress, Succeeded, Failed]; rollup never stores Stale (mapped to Failed); API returns Not Started when stored value is missing, null, or empty
     fileErrors: [QCResult] # holds submission level file errors, e.g., extra files in S3 folder
     fileWarnings: [QCResult] # holds submission level file warnings
     history: [Event]
@@ -325,6 +325,16 @@ type ApplicationFormVersion{
     new: String
 }
 
+type FeatureFlags {
+    isMaintenanceMode: Boolean!
+    isChatBotEnabled: Boolean!
+    isNetriasEnabled: Boolean!
+    isSRFInquireWithoutCommentEnabled_4007: Boolean!
+    isSRFMessagingEnabled_3896: Boolean!
+    isDataSubmissionMessagingEnabled_3897: Boolean!
+    isSRFImportResetEnabled_3928: Boolean!
+}
+
 type Validation {
     _id: ID
     submissionID: String
@@ -341,6 +351,18 @@ type Validation {
     batchStatusDetails: [String]
     worstBatchStatus: Int
     statusDetail: [String]
+}
+
+type DataSync {
+    _id: ID
+    submissionID: ID # parent
+    type: String # [metadata, file]
+    sourceFolder: String
+    targetFolder: String
+    startTime: Date
+    endTime: Date
+    status: String # [In Progress, Succeeded, Failed, Stale]; task records are never Not Started
+    lastError: String # diagnostic from the export validator; null when none
 }
 
 type Batch {
@@ -969,6 +991,14 @@ type Query {
         sortDirection: String = "DESC" # ["DESC", "ASC"]
     ): ListBatches
 
+    "Sorted by startTime, newest first. Omit type to return every type."
+    listDataSyncs(submissionID: ID!, type: String # [metadata, file]
+    ): [DataSync]
+
+    "Newest startTime for the submission and type. Null when none exist."
+    getLatestDataSync(submissionID: ID!, type: String! # [metadata, file]
+    ): DataSync
+
     version: String
 
     "Limit to current user only"
@@ -1064,7 +1094,7 @@ type Query {
 
     getApplicationFormVersion: ApplicationFormVersion
     retrieveCLIUploaderVersion: String @public
-    isMaintenanceMode: Boolean @public
+    getFeatureFlags: FeatureFlags! @public
     getTooltips(keys: [String!]): [TooltipResult!]!
     userIsPrimaryContact(userID: ID!): Boolean
     listReleasedStudies(
@@ -1100,8 +1130,73 @@ type Query {
         version: String!
     ) : [propertyPVs] @public
 
-    isChatBotEnabled: Boolean @public
+    "Messaging: one page of a conversation, oldest first, for users who can send to it or view it. first is 0 to 100."
+    getMessages(conversationType: ConversationType!, conversationID: ID!, first: Int = 100, offset: Int = 0): Messages!
+    "Messaging: one message, for users who can send to or view its conversation. A message whose conversation type has messaging switched off is reported the same as a missing message."
+    getMessageByID(_id: ID!): Message!
+    "Messaging: whether the caller has unread messages in a conversation they can read; the login indicator. Conversations whose messaging is switched off or that the caller can no longer read do not count."
+    getUnreadMessageSummary: UnreadMessageSummary!
+    "Messaging: the caller's unread messages across conversations, newest first. first is 0 to 100."
+    getUnreadMessages(first: Int = 100, offset: Int = 0): UnreadMessages!
 }
+"Kind of record a conversation belongs to."
+enum ConversationType {
+    SRF
+    DATA_SUBMISSION
+}
+
+"A message in an SRF or Data Submission conversation. Messages cannot be edited or deleted."
+type Message {
+    _id: ID!
+    conversationType: ConversationType!
+    "SRF (application revision) _id or Data Submission _id"
+    conversationID: ID!
+    senderID: ID!
+    senderName: String
+    "Position of the message in its conversation: 1, 2, 3, ... (not the SRF Seq#)"
+    sequenceNumber: Int!
+    "Markdown text, stored exactly as sent. Raw HTML, unsafe link or image URLs and control characters are rejected."
+    messageContent: String!
+    sentAt: Date!
+    "True when the caller has read this message. Always true for the caller's own messages."
+    viewed: Boolean!
+    attachments: [MessageAttachment!]!
+}
+
+"A file attached to a message. Download links are issued separately."
+type MessageAttachment {
+    _id: ID!
+    fileName: String!
+    fileSizeBytes: Int!
+}
+
+"One page of a conversation, with the caller's unread count and whether the caller can send now."
+type Messages {
+    "Messages in the conversation, not just this page"
+    total: Int!
+    unreadCount: Int!
+    canSend: Boolean!
+    "Why the caller cannot send; null when canSend is true"
+    readOnlyReason: String
+    "SRF Seq# of the conversation's SRF revision; null for Data Submission conversations"
+    srfSequenceNumber: Int
+    messages: [Message!]!
+}
+
+"Login indicator data: show the icon when hasUnread is true. getUnreadMessages lists the unread messages."
+type UnreadMessageSummary {
+    "True when the caller has an unread message in a conversation they can read"
+    hasUnread: Boolean!
+}
+
+"One page of the caller's unread messages across all conversations."
+type UnreadMessages {
+    "All unread messages, not just this page"
+    total: Int!
+    "Newest first; each message has viewed set to false"
+    messages: [Message!]!
+}
+
 type Mutation {
     "User initiated operations"
     saveApplication(application: AppInput!, status: String = "In Progress"): Application
@@ -1113,6 +1208,11 @@ type Mutation {
     "Deprecated because the name is misleading, use resumeInquiredApplication as a replacement. Owner-only; resumes an Inquired SRF on the same record."
     reopenApplication(_id: ID!): Application @deprecated
 
+    "Messaging: the SRF or Data Submission owner, an edit collaborator (Data Submission only), or a reviewer posts a message. Rejected when the conversation is read-only."
+    sendMessage(conversationType: ConversationType!, conversationID: ID!, messageContent: String!): Message!
+    "Messaging: marks a conversation read up to latestSeenSequenceNumber (default: all). Returns the number of messages newly marked as viewed."
+    markMessagesViewed(conversationType: ConversationType!, conversationID: ID!, latestSeenSequenceNumber: Int): Int!
+
     "Fed lead initiated operations"
     reviewApplication (_id: ID!): Application # same as getApplication but will set Application to "In Review" state
     approveApplication (
@@ -1122,7 +1222,8 @@ type Mutation {
         pendingImageDeIdentification: Boolean = false
     ): Application
     rejectApplication (_id: ID!, comment: String!): Application
-    inquireApplication (_id: ID!, comment: String!): Application
+    "When isSRFInquireWithoutCommentEnabled_4007 is on, the comment and email is ignored."
+    inquireApplication (_id: ID!, comment: String): Application
 
     cancelApplication (_id: ID!, comment: String!): Application
     restoreApplication (_id: ID!, comment: String!): Application

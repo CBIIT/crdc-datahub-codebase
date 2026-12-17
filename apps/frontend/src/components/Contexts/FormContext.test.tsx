@@ -725,6 +725,43 @@ describe("inquireForm Tests", () => {
     });
   });
 
+  it("should omit the comment variable when no comment is provided", async () => {
+    const mockVariableMatcher = vi.fn().mockImplementation(() => true);
+    const mock: MockedResponse<InquireAppResp> = {
+      request: {
+        query: INQUIRE_APP,
+      },
+      variableMatcher: mockVariableMatcher,
+      result: {
+        data: {
+          inquireApplication: {
+            _id: "mock-inquire-id",
+          },
+        },
+      },
+    };
+
+    const { result } = renderHook(() => useFormContext(), {
+      wrapper: ({ children }) => (
+        <TestParent mocks={[getAppMock, mock]} appId="mock-inquire-id">
+          {children}
+        </TestParent>
+      ),
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toEqual(FormStatus.LOADED);
+    });
+
+    await act(async () => {
+      const inquireResp = await result.current.inquireForm();
+      expect(inquireResp).toEqual("mock-inquire-id");
+    });
+
+    expect(mockVariableMatcher).toHaveBeenCalled();
+    expect(mockVariableMatcher.mock.calls[0][0]).not.toHaveProperty("comment");
+  });
+
   it("should gracefully handle API GraphQL errors", async () => {
     const mock: MockedResponse<InquireAppResp> = {
       request: {

@@ -1,5 +1,8 @@
+import { FEATURE_FLAG_KEYS, FeatureFlagKey, FeatureFlags } from "@/config/FeatureFlags";
+
 import env from "../env";
 
+import { isRecord } from "./jsonUtils";
 import { Logger } from "./logger";
 
 /**
@@ -44,48 +47,21 @@ export const parseReleaseVersion = (): string => {
 };
 
 /**
- * A utility to build the Release Notes Markdown URL based on the current build tag.
+ * Builds the Release Notes Markdown URL for the current deployment tier.
  *
- * @note If the build tag is not set or is not in the expected format, it will default to the main branch instead of a tag.
  * @returns The URL to the Release Notes Markdown file.
+ * @note Logs an error and defaults to prod if the tier is missing or invalid.
  */
 export const buildReleaseNotesUrl = (): string => {
-  const { VITE_FE_VERSION } = env || {};
+  const { VITE_DEV_TIER } = env || {};
+  const tier = typeof VITE_DEV_TIER === "string" ? VITE_DEV_TIER.trim().toLowerCase() : "";
 
-  if (
-    VITE_FE_VERSION &&
-    typeof VITE_FE_VERSION === "string" &&
-    ReleaseRegex.test(VITE_FE_VERSION)
-  ) {
-    return `https://raw.githubusercontent.com/CBIIT/crdc-datahub-codebase/refs/tags/${VITE_FE_VERSION}/apps/frontend/CHANGELOG.md`;
+  if (!/^[a-z0-9]+$/.test(tier)) {
+    Logger.error("buildReleaseNotesUrl: VITE_DEV_TIER is missing or invalid", { VITE_DEV_TIER });
+    return "https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/content/release-notes.md";
   }
 
-  return "https://raw.githubusercontent.com/CBIIT/crdc-datahub-codebase/refs/heads/master/apps/frontend/CHANGELOG.md";
-};
-
-/**
- * A utility to safely get the hidden Data Commons from the environment variable.
- * If it is not set, return an empty array.
- *
- * @returns An array of hidden Data Commons or an empty array if not set.
- */
-export const getFilteredDataCommons = (): string[] => {
-  const { VITE_HIDDEN_MODELS } = env || {};
-
-  if (!VITE_HIDDEN_MODELS || typeof VITE_HIDDEN_MODELS !== "string") {
-    Logger.error("getFilteredDataCommons: VITE_HIDDEN_MODELS is not set or is not a string");
-    return [];
-  }
-
-  const mapped = VITE_HIDDEN_MODELS.split(",")
-    .map((dc) => dc?.trim())
-    .filter((dc) => dc?.length);
-
-  if (!mapped?.length) {
-    return [];
-  }
-
-  return mapped;
+  return `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/${tier}/content/release-notes.md`;
 };
 
 /**
@@ -102,4 +78,21 @@ export const getCRDCBaseUrl = (): string => {
   }
 
   return "https://datacommons.cancer.gov/";
+};
+
+/**
+ * Builds the complete set of feature flags.
+ *
+ * @param {unknown} rawFlags The raw flags returned by the API
+ * @returns {FeatureFlags} A frozen object containing every feature flag
+ */
+export const resolveFeatureFlags = (rawFlags?: unknown): FeatureFlags => {
+  const flags = isRecord(rawFlags) ? rawFlags : {};
+
+  const entries = FEATURE_FLAG_KEYS.map((key): [FeatureFlagKey, boolean] => [
+    key,
+    flags[key] === true,
+  ]);
+
+  return Object.freeze(Object.fromEntries(entries)) as FeatureFlags;
 };

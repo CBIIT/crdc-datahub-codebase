@@ -3,8 +3,8 @@ import { FC, ReactNode } from "react";
 import { Outlet, ScrollRestoration } from "react-router-dom";
 
 import ChatBot from "@/components/ChatBot";
-import ChatBotGate from "@/components/ChatBotGate";
 import { LauncherProvider } from "@/components/Contexts/LauncherContext";
+import FeatureGate from "@/components/FeatureGate";
 import Launcher from "@/components/Launcher";
 
 import { SearchParamsProvider } from "../components/Contexts/SearchParamsContext";
@@ -34,9 +34,10 @@ const Layout: FC<LayoutProps> = ({ children }) => (
       </StyledWrapper>
       <Footer />
       <InactivityDialog />
-      <ChatBotGate>
+
+      <FeatureGate flag="isChatBotEnabled">
         <ChatBot />
-      </ChatBotGate>
+      </FeatureGate>
 
       <Launcher />
     </LauncherProvider>

@@ -10,10 +10,15 @@ import {
   Status as AuthStatus,
 } from "@/components/Contexts/AuthContext";
 import {
+  FeatureFlagsContext,
+  FeatureFlagsCtxState,
+} from "@/components/Contexts/FeatureFlagsContext";
+import {
   Context as FormContext,
   ContextState as FormContextState,
   Status as FormStatus,
 } from "@/components/Contexts/FormContext";
+import { DEFAULT_FEATURE_FLAGS, FeatureFlags } from "@/config/FeatureFlags";
 import { query as GET_LAST_APP } from "@/graphql/getMyLastApplication";
 import { fireEvent, render, waitFor, within } from "@/test-utils";
 import { applicationFactory } from "@/test-utils/factories/application/ApplicationFactory";
@@ -56,6 +61,7 @@ vi.mock("./sections", async () => {
       return (
         <div data-testid="mock-section">
           Mock Section
+          <input aria-label="mock input" data-testid="mock-input" defaultValue="saved" />
           <button type="button" data-testid="mock-picker-change" onClick={() => notifyChange()}>
             picker change
           </button>
@@ -199,6 +205,7 @@ const baseMocks: MockedResponse[] = [
 type ParentProps = {
   formCtxState?: FormContextState;
   authCtxState?: AuthContextState;
+  flags?: Partial<FeatureFlags>;
   section?: string;
   initialEntries?: MemoryRouterProps["initialEntries"];
 };
@@ -206,6 +213,7 @@ type ParentProps = {
 const TestParent: FC<ParentProps> = ({
   formCtxState = baseFormCtxState,
   authCtxState = baseAuthCtxState,
+  flags,
   section = "REVIEW",
   initialEntries = [`/submission-request/test-app-id/${section}`],
 }) => {
@@ -224,15 +232,21 @@ const TestParent: FC<ParentProps> = ({
     }),
     [formCtxState]
   );
+  const flagsValue = useMemo<FeatureFlagsCtxState>(
+    () => ({ status: "LOADED", flags: { ...DEFAULT_FEATURE_FLAGS, ...flags } }),
+    [flags]
+  );
 
   return (
     <TestRouter initialEntries={initialEntries}>
       <MockedProvider mocks={baseMocks}>
-        <AuthContext.Provider value={authCtxState}>
-          <FormContext.Provider value={value}>
-            <FormView section={section} />
-          </FormContext.Provider>
-        </AuthContext.Provider>
+        <FeatureFlagsContext.Provider value={flagsValue}>
+          <AuthContext.Provider value={authCtxState}>
+            <FormContext.Provider value={value}>
+              <FormView section={section} />
+            </FormContext.Provider>
+          </AuthContext.Provider>
+        </FeatureFlagsContext.Provider>
       </MockedProvider>
     </TestRouter>
   );
@@ -533,6 +547,96 @@ describe("Implementation Requirements", () => {
     }
   );
 
+  it("should label the inquire button 'Return request to user' when inquiring without a comment is enabled", () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Review", readOnlyInputs: true });
+
+    const { getByRole } = render(
+      <TestParent flags={{ isSRFInquireWithoutCommentEnabled_4007: true }} />
+    );
+
+    expect(getByRole("button", { name: "Return request to user" })).toBeInTheDocument();
+  });
+
+  it("should show a confirmation dialog instead of the review comment dialog when 'Return request to user' is clicked", async () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Review", readOnlyInputs: true });
+
+    const { getByRole, findByRole, queryByTestId } = render(
+      <TestParent flags={{ isSRFInquireWithoutCommentEnabled_4007: true }} />
+    );
+
+    userEvent.click(getByRole("button", { name: "Return request to user" }));
+
+    const dialog = await findByRole("dialog");
+    expect(within(dialog).getByText("Return request to user")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Are you sure you want to move this submission request to Inquired and return it to the user?"
+      )
+    ).toBeInTheDocument();
+    expect(queryByTestId("review-comment")).not.toBeInTheDocument();
+  });
+
+  it("should close the confirmation without inquiring when cancel is clicked", async () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Review", readOnlyInputs: true });
+
+    const { getByRole, getByTestId, queryByRole } = render(
+      <TestParent flags={{ isSRFInquireWithoutCommentEnabled_4007: true }} />
+    );
+
+    userEvent.click(getByRole("button", { name: "Return request to user" }));
+    userEvent.click(getByTestId("return-request-dialog-cancel-button"));
+
+    await waitFor(() => {
+      expect(queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(baseFormCtxState.inquireForm).not.toHaveBeenCalled();
+  });
+
+  it("should inquire without a comment and navigate to the list when confirm is clicked", async () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Review", readOnlyInputs: true });
+    mockFormObject = {
+      ref: { current: document.createElement("form") },
+      data: { sections: completedSections } as QuestionnaireData,
+    };
+    vi.mocked(baseFormCtxState.inquireForm).mockResolvedValueOnce("test-app-id");
+
+    const { getByRole, getByTestId } = render(
+      <TestParent flags={{ isSRFInquireWithoutCommentEnabled_4007: true }} />
+    );
+
+    userEvent.click(getByRole("button", { name: "Return request to user" }));
+    userEvent.click(getByTestId("return-request-dialog-confirm-button"));
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith("/submission-requests");
+    });
+    expect(baseFormCtxState.inquireForm).toHaveBeenCalledWith(undefined);
+  });
+
+  it("should only inquire once when confirm is clicked repeatedly", async () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Review", readOnlyInputs: true });
+    mockFormObject = {
+      ref: { current: document.createElement("form") },
+      data: { sections: completedSections } as QuestionnaireData,
+    };
+    vi.mocked(baseFormCtxState.inquireForm).mockResolvedValueOnce("test-app-id");
+
+    const { getByRole, getByTestId } = render(
+      <TestParent flags={{ isSRFInquireWithoutCommentEnabled_4007: true }} />
+    );
+
+    userEvent.click(getByRole("button", { name: "Return request to user" }));
+
+    const confirmButton = getByTestId("return-request-dialog-confirm-button");
+    userEvent.click(confirmButton);
+    userEvent.click(confirmButton, null, { skipPointerEventsCheck: true });
+
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith("/submission-requests");
+    });
+    expect(baseFormCtxState.inquireForm).toHaveBeenCalledTimes(1);
+  });
+
   it("should indicate that changes were saved if any portion of the form has data", async () => {
     mockUseFormMode.mockReturnValue({ formMode: "Edit", readOnlyInputs: false });
 
@@ -783,6 +887,50 @@ describe("Implementation Requirements", () => {
     await waitFor(() => {
       expect(within(document.body).getByRole("tooltip")).toHaveTextContent(noChangesTooltip);
     });
+  });
+
+  it("should discard unsaved section input state when the form reset key changes", async () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Edit", readOnlyInputs: false });
+    mockFormObject = unchangedFormObject();
+    const formCtxState = editFormState({ formResetKey: 0 });
+    const resetFlag = { isSRFImportResetEnabled_3928: true };
+
+    const { getByText, getByTestId, rerender } = render(
+      <TestParent section="A" formCtxState={formCtxState} flags={resetFlag} />
+    );
+
+    const saveButton = getByText("Save").closest("button");
+
+    mockFormObject = changedFormObject();
+    fireEvent.input(getByTestId("mock-input"), { target: { value: "" } });
+    await waitFor(() => expect(saveButton).toBeEnabled());
+
+    mockFormObject = unchangedFormObject();
+    rerender(
+      <TestParent
+        section="A"
+        formCtxState={{ ...formCtxState, formResetKey: 1 }}
+        flags={resetFlag}
+      />
+    );
+
+    expect(getByTestId("mock-input")).toHaveValue("saved");
+    await waitFor(() => expect(getByText("Save").closest("button")).toBeDisabled());
+  });
+
+  it("should keep unsaved section input state when the import reset flag is off", () => {
+    mockUseFormMode.mockReturnValue({ formMode: "Edit", readOnlyInputs: false });
+    mockFormObject = unchangedFormObject();
+    const formCtxState = editFormState({ formResetKey: 0 });
+
+    const { getByTestId, rerender } = render(
+      <TestParent section="A" formCtxState={formCtxState} />
+    );
+
+    fireEvent.input(getByTestId("mock-input"), { target: { value: "" } });
+    rerender(<TestParent section="A" formCtxState={{ ...formCtxState, formResetKey: 1 }} />);
+
+    expect(getByTestId("mock-input")).toHaveValue("");
   });
 
   it("should show the loading state without a no-changes tooltip while a save is in flight", async () => {

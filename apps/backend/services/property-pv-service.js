@@ -1,7 +1,6 @@
 const { replaceErrorString } = require("../utility/string-util");
 const ERROR = require("../constants/error-constants");
 
-const DATA_COMMONS_LIST_TYPE = "DATA_COMMONS_LIST";
 /** Limits $in query size and response size for retrievePVsByPropertyName. */
 const MAX_RETRIEVE_PVS_PROPERTY_NAMES = 500;
 
@@ -42,11 +41,23 @@ function normalizePropertyNames(propertyNames) {
 }
 
 class PropertyPVService {
-    constructor(configurationService, propertyPVDAO) {
-        this.configurationService = configurationService;
+    /**
+     * @param {object} dataModelService Data model service
+     * @param {object} propertyPVDAO Property PV DAO
+     */
+    constructor(dataModelService, propertyPVDAO) {
+        this.dataModelService = dataModelService;
         this.propertyPVDAO = propertyPVDAO;
     }
 
+    /**
+     * Retrieves permissible values for the given property names, model, and version.
+     * @param {object} params Query parameters
+     * @param {string[]} params.propertyNames Property names to look up
+     * @param {string} params.model Data model name
+     * @param {string} params.version Data model version
+     * @returns {Promise<object[]>} Matching property PV documents in requested order
+     */
     async retrievePVsByPropertyName(params) {
         const { propertyNames, model, version } = params;
         const uniqueOrderedNames = normalizePropertyNames(propertyNames);
@@ -59,8 +70,7 @@ class PropertyPVService {
         const versionTrimmed = version.trim();
         const versionForQuery = versionForPropertyPvQuery(versionTrimmed);
         const modelTrimmed = model.trim();
-        const listDoc = await this.configurationService.findByType(DATA_COMMONS_LIST_TYPE);
-        const allowed = listDoc?.key || [];
+        const allowed = await this.dataModelService.getDataModels(true);
         if (!allowed.includes(modelTrimmed)) {
             const acceptedList = allowed.length ? [...allowed].sort().join(", ") : "(none configured)";
             throw new Error(

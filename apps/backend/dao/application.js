@@ -272,6 +272,21 @@ class ApplicationDAO extends MongooseGenericDAO {
     }
 
     /**
+     * Find the ID and applicant of each given application that exists.
+     * @param {string[]} ids Application _ids
+     * @returns {Promise<{ _id: string, applicantID?: string }[]>} [] without a query when ids is empty
+     */
+    async findApplicantIDsByIds(ids) {
+        if (!ids?.length) {
+            return [];
+        }
+        return await this.findMany(
+            {_id: ids},
+            {projection: {_id: 1, applicantID: 1}}
+        );
+    }
+
+    /**
      * Find Approved applications whose nextRevisionId matches any of the given ids.
      * @param {string[]} nextRevisionIds Application _ids referenced by nextRevisionId
      * @returns {Promise<object[]>}
