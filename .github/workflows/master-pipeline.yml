@@ -1,0 +1,639 @@
+name: Master CICD Pipeline (dev)
+run-name: "Master CICD pipeline – ${{ inputs.branch || github.ref_name }}"
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to test, build and deploy (must have the workflow files)
+        required: true
+        default: dev
+      grype_scan:
+        description: Run the Grype scan job after the acceptance tests (fails on CRITICAL/HIGH that have a fix). Pushes always scan.
+        type: boolean
+        default: true
+      uploadcliversion_image:
+        description: Optional upload CLI version for manual-deploy (blank = keep current)
+        required: false
+        default: ""
+
+# Flow: unit tests -> build -> deploy -> acceptance tests -> Grype scan/gate -> release tag
+# Any failing stage stops the pipeline and goes to "Failed".
+
+# Only one master run at a time (the image tag lookup and the shared
+# versions.<tag>.yaml in S3 are not safe against overlapping runs)
+concurrency:
+  group: master-pipeline-2
+  cancel-in-progress: false
+
+env:
+  BRANCH: ${{ inputs.branch || github.ref_name }}
+  CODEBASE_REPO: CBIIT/crdc-datahub-codebase
+  DEVOPS_REPO: CBIIT/crdc-datahub-monorepo-devops
+  KATALON_REPO: CBIIT/ctos-ghr-katalon-test
+  # Branch of the devops / katalon repos holding the workflows ("" = default branch)
+  DEVOPS_REF: ""
+  KATALON_REF: ""
+
+# Every dispatching job below starts with the same "Generate GitHub App token" step.
+# Tokens expire after 1 hour, so each job mints its own fresh one.
+# Required secrets: APP_CLIENT_ID, APP_PRIVATE_KEY
+# The GitHub App must be installed on all three repos with
+# Actions: read & write and Contents: read.
+
+jobs:
+  unit-test:
+    name: Run unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run unit-test.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" unit-test.yml "$BRANCH"
+
+  build-images:
+    name: Build images
+    needs: unit-test
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      # build-all's own scans are always off here: the master runs Grype in the
+      # grype-scan / grype-report jobs below, which only fail on fixable findings
+      # (build-all's built-in summary would fail on ANY critical/high).
+      - name: Run build-all.yml
+        id: build
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" build-all.yml "$BRANCH" \
+            trivy_scan=false \
+            twistlock_scan=false
+
+      # build-all pushes a git tag "<branch>.<n>" and uses it as the image tag,
+      # but a dispatched workflow can't return outputs, so read the newest tag.
+      - name: Resolve image tag produced by build-all
+        id: tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BUILD_RUN_ID: ${{ steps.build.outputs.run_id }}
+        run: |
+          [ -n "$BUILD_RUN_ID" ] || { echo "::error::No build-all run id"; exit 1; }
+
+          # Read the tag that THIS build-all run created (printed by its prepare job)
+          TAG=$(gh run view "$BUILD_RUN_ID" -R "$CODEBASE_REPO" --log 2>/dev/null \
+                | grep -E 'Extract branch name' \
+                | grep -oE 'IMAGE_TAG=[A-Za-z0-9][A-Za-z0-9._/-]*' \
+                | head -1 | cut -d= -f2 | tr -d '\r')
+          [ -n "$TAG" ] || { echo "::error::Could not read the image tag from build-all run $BUILD_RUN_ID"; exit 1; }
+
+          echo "Image tag: $TAG (from build-all run $BUILD_RUN_ID)"
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+          #TAG=$(gh api --paginate "repos/$CODEBASE_REPO/git/matching-refs/tags/$BRANCH." --jq '.[].ref' \
+                #| sed 's|refs/tags/||' | sort -V | tail -1)
+          #[ -n "$TAG" ] || { echo "::error::No tag found for $BRANCH.*"; exit 1; }
+
+          ## Sanity check: the tag must point at the current branch head
+          #TAG_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$TAG" --jq .sha)
+          #HEAD_SHA=$(gh api "repos/$CODEBASE_REPO/commits/$BRANCH" --jq .sha)
+          #if [ "$TAG_SHA" != "$HEAD_SHA" ]; then
+            #echo "::error::Latest tag $TAG ($TAG_SHA) is not the head of $BRANCH ($HEAD_SHA)"
+            #exit 1
+          #fi
+
+          #echo "Image tag: $TAG"
+          #echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          #echo "### Image tag: \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy (dev)
+    # Runs after a successful build (default success() check)
+    needs: build-images
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      UPLOADCLI: ${{ inputs.uploadcliversion_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run manual-deploy.yml (dev)
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          EXTRA=()
+          if [ -n "$UPLOADCLI" ]; then EXTRA+=("uploadcliversion_image=$UPLOADCLI"); fi
+          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" manual-deploy.yml "$DEVOPS_REF" \
+            environment=dev \
+            release_image="$IMAGE_TAG" \
+            cdk_command=deploy \
+            "${EXTRA[@]}"
+
+  acceptance-test:
+    name: Run acceptance tests (Katalon, dev)
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run crdc-dh-dev-katalon-test.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/scripts/dispatch-and-wait.sh "$KATALON_REPO" crdc-dh-dev-katalon-test.yml "$KATALON_REF"
+
+  # ──────────────────────────────────────────────
+  # Grype scan (runs AFTER the acceptance tests): pulls each image pushed by build-all
+  # from ECR and scans it
+  # (same environment and AWS role as build-all.yml)
+  # ──────────────────────────────────────────────
+  grype-scan:
+    name: Grype scan - ${{ matrix.name }}
+    # push => always scan; manual run => respect the grype_scan checkbox
+    needs: [build-images, acceptance-test]
+    if: ${{ !cancelled() && needs.acceptance-test.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.grype_scan) }}
+    runs-on: ubuntu-latest
+    environment: build
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      REGION: "us-east-1"
+    strategy:
+      fail-fast: false   # scan every image even if one fails
+      matrix:
+        include:
+          - name: authn
+            ecr_repo: crdc-hub-authn
+          - name: backend
+            ecr_repo: crdc-hub-backend
+          - name: frontend
+            ecr_repo: crdc-hub-frontend
+          - name: chatbot-backend
+            ecr_repo: crdc-hub-chatbot-be
+          - name: essential-validation
+            ecr_repo: crdc-hub-essentialvalidation
+          - name: export-validation
+            ecr_repo: crdc-hub-exportvalidation
+          - name: file-validation
+            ecr_repo: crdc-hub-filevalidation
+          - name: metadata-validation
+            ecr_repo: crdc-hub-metadatavalidation
+          - name: pv-puller
+            ecr_repo: crdc-hub-pvpuller
+          - name: file-integrity
+            ecr_repo: crdc-hub-file-integrity
+    steps:
+      - name: Set image name
+        run: |
+          echo "IMAGE_NAME=${{ secrets.AWS_ECR_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}" >> $GITHUB_ENV
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ secrets.AWS_REGION }}
+          role-to-assume: ${{ secrets.AWS_BUILD_ROLE_TO_ASSUME }}
+
+      - name: Login to Amazon ECR
+        run: |
+          REGISTRY_URL="${{ secrets.AWS_ECR_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com"
+          aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $REGISTRY_URL
+
+      - name: Pull Image from ECR
+        run: |
+          echo "Pulling: $IMAGE_NAME"
+          docker pull $IMAGE_NAME
+
+      # fail-build is false and only-fixed is not set on purpose: the pass/fail decision
+      # (fixable CRITICAL/HIGH only) is made by the grype-report job, and unfixable
+      # findings must still appear in the report as "accepted".
+      - name: Run Grype vulnerability scanner
+        id: grype-scan
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          severity-cutoff: medium
+          fail-build: false
+          output-format: json
+
+      # Writes result-<name>.json: counts per severity plus, for each finding, the fix versions
+      - name: Create Grype result summary
+        if: always()
+        env:
+          GRYPE_JSON: ${{ steps.grype-scan.outputs.json }}
+        run: |
+          python3 - "$GRYPE_JSON" "${{ matrix.name }}" << 'PYEOF'
+          import json
+          import os
+          import sys
+
+          scan_file, service = sys.argv[1], sys.argv[2]
+          image = os.environ.get("IMAGE_NAME", "")
+          result_file = f"result-{service}.json"
+
+          SEV = {"critical": "critical", "high": "high", "medium": "medium", "low": "low"}
+          cves = {k: set() for k in SEV}
+          fixable = {"critical": set(), "high": set()}
+          findings = {}
+
+          try:
+              with open(scan_file) as f:
+                  data = json.load(f)
+          except Exception as error:
+              print(f"Could not read/parse scan output '{scan_file}': {error}")
+              result = {"scanner": "Grype", "service": service, "image": image, "critical": 0, "high": 0,
+                        "medium": 0, "low": 0, "critical_fixable": 0, "high_fixable": 0, "findings": [],
+                        "has_critical_or_high": False, "has_fixable_critical_or_high": False,
+                        "report_available": False}
+              with open(result_file, "w") as f:
+                  json.dump(result, f, indent=2)
+              sys.exit(0)
+
+          for m in data.get("matches") or []:
+              v = m.get("vulnerability") or {}
+              art = m.get("artifact") or {}
+              sev = str(v.get("severity") or "unknown").lower()
+              cve = str(v.get("id") or "").strip()
+              fix = v.get("fix") or {}
+              versions = [str(x) for x in (fix.get("versions") or []) if x]
+              is_fixable = bool(versions) or str(fix.get("state") or "").lower() == "fixed"
+              if sev in cves and cve:
+                  cves[sev].add(cve)
+              if sev in fixable and cve and is_fixable:
+                  fixable[sev].add(cve)
+              key = (str(art.get("name") or ""), cve, sev.upper(), str(art.get("version") or ""))
+              findings[key] = {"library": key[0], "cve": cve, "severity": key[2], "installed": key[3],
+                               "fixed": ", ".join(versions), "fixable": is_fixable}
+
+          rows = sorted(findings.values(), key=lambda r: (r["severity"], r["cve"], r["library"]))
+          counts = {k: len(v) for k, v in cves.items()}
+          print("=" * 100)
+          print(f"Grype Scan Results: {service}")
+          print(f"Total: {len(rows)} findings (CRITICAL: {counts['critical']}, HIGH: {counts['high']}, "
+                f"MEDIUM: {counts['medium']}, LOW: {counts['low']}; fixable CRITICAL/HIGH: "
+                f"{len(fixable['critical']) + len(fixable['high'])})")
+          for r in rows:
+              if r["severity"] in ("CRITICAL", "HIGH"):
+                  print(f"  {r['severity']:<8} {r['cve']:<22} {r['library']:<28} {r['installed']:<16} fixed: {r['fixed'] or '-'}")
+
+          result = {
+              "scanner": "Grype", "service": service, "image": image, **counts,
+              "critical_fixable": len(fixable["critical"]), "high_fixable": len(fixable["high"]),
+              "findings": rows,
+              "has_critical_or_high": counts["critical"] > 0 or counts["high"] > 0,
+              "has_fixable_critical_or_high": bool(fixable["critical"] or fixable["high"]),
+              "report_available": True,
+          }
+          with open(result_file, "w") as f:
+              json.dump(result, f, indent=2)
+          PYEOF
+
+      - name: Upload per-image result summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grype-result-${{ matrix.name }}
+          path: result-${{ matrix.name }}.json
+          retention-days: 2
+
+  # ──────────────────────────────────────────────
+  # Grype report + gate
+  #   FAIL    : CRITICAL/HIGH findings that have a fix (or a missing scan report)
+  #   PROCEED : CRITICAL/HIGH findings with no fix are listed as accepted
+  # Skipped (with the scan) when Grype is switched off or acceptance tests failed.
+  # ──────────────────────────────────────────────
+  grype-report:
+    name: Grype report
+    needs: [build-images, grype-scan]
+    if: ${{ always() && needs.grype-scan.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      # continue-on-error: if every scan leg failed there is nothing to download, and the
+      # report step then flags each image as "NO REPORT" instead of this step erroring
+      - name: Download Grype per-image result summaries
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: grype-result-*
+          path: grype-results
+          merge-multiple: true
+
+      - name: Build Grype report and evaluate pass/fail
+        run: |
+          python3 - << 'PYEOF'
+          import csv
+          import glob
+          import json
+          import os
+
+          # Keep in sync with the grype-scan matrix
+          SERVICES = [
+              "authn", "backend", "frontend", "chatbot-backend", "essential-validation",
+              "export-validation", "file-validation", "metadata-validation", "pv-puller",
+              "file-integrity",
+          ]
+          OUT_DIR = "grype-report"
+          SUMMARY_LIMIT = 900_000  # GitHub caps a step summary at 1 MiB
+          os.makedirs(OUT_DIR, exist_ok=True)
+
+
+          def cell(value):
+              return str(value if value not in (None, "") else "-").replace("|", "\\|").replace("`", "'").replace("\n", " ")
+
+
+          results = {}
+          for path in sorted(glob.glob("grype-results/*.json")):
+              try:
+                  with open(path) as f:
+                      data = json.load(f)
+                  results[data.get("service", os.path.basename(path))] = data
+              except Exception as error:
+                  print(f"Could not read {path}: {error}")
+
+          rows, findings, missing = [], [], []
+          blocking = no_fix = 0
+
+          for svc in SERVICES:
+              r = results.get(svc)
+              if r is None or not r.get("report_available", True):
+                  missing.append(svc)
+                  rows.append((svc, "-", "-", "-", "-", "-", "❌ NO REPORT"))
+                  continue
+              crit, high = r.get("critical", 0), r.get("high", 0)
+              fixable = r.get("critical_fixable", 0) + r.get("high_fixable", 0)
+              unfixable = max(crit + high - fixable, 0)
+              blocking += fixable
+              no_fix += unfixable
+              if fixable:
+                  status = f"❌ FAIL - {fixable} CRITICAL/HIGH with a fix available"
+              elif crit + high:
+                  status = f"⚠️ PASS - {crit + high} CRITICAL/HIGH, no fix available"
+              else:
+                  status = "✅ PASS"
+              rows.append((svc, crit, high, fixable, r.get("medium", 0), r.get("low", 0), status))
+              for f in r.get("findings") or []:
+                  f = {"service": svc, **f}
+                  f["action"] = "BLOCKING - fix available" if f.get("fixable") else "Accepted - no fix available"
+                  findings.append(f)
+
+          failed = blocking > 0 or bool(missing)
+
+          # ---- CSV with every finding (including medium/low) --------------------------
+          with open(os.path.join(OUT_DIR, "grype-findings.csv"), "w", newline="") as fh:
+              writer = csv.writer(fh)
+              writer.writerow(["service", "severity", "cve", "library", "installed", "fixed", "fixable", "action"])
+              for f in findings:
+                  writer.writerow([f["service"], f.get("severity"), f.get("cve"), f.get("library"),
+                                   f.get("installed"), f.get("fixed"), f.get("fixable"), f["action"]])
+
+          # ---- Markdown report ---------------------------------------------------------
+          lines = ["# Grype Scan Report", ""]
+          lines.append(f"- Branch: `{os.environ.get('BRANCH', '-')}`")
+          lines.append(f"- Image tag: `{os.environ.get('IMAGE_TAG', '-')}`")
+          if os.environ.get("RUN_URL"):
+              lines.append(f"- Run: {os.environ['RUN_URL']}")
+          lines += [
+              "- Gate: **fails on CRITICAL/HIGH vulnerabilities that have a fixed version available**. "
+              "CRITICAL/HIGH with no fixed version are reported below but do not block deployment.",
+              "",
+          ]
+          if failed:
+              parts = []
+              if blocking:
+                  parts.append(f"{blocking} CRITICAL/HIGH finding(s) with a fix available")
+              if missing:
+                  parts.append("missing scan report - " + ", ".join(missing))
+              lines.append("## ❌ Result: FAILED (" + "; ".join(parts) + ")")
+          else:
+              note = f" ({no_fix} CRITICAL/HIGH without a fix are accepted)" if no_fix else ""
+              lines.append("## ✅ Result: PASSED" + note)
+          lines.append("")
+
+          # ---- Overall summary across all scanned images ----
+          scanned = [r for r in results.values() if r.get("report_available", True)]
+          tot = {k: sum(r.get(k, 0) for r in scanned) for k in ("critical", "high", "medium", "low")}
+          fix_c = sum(r.get("critical_fixable", 0) for r in scanned)
+          fix_h = sum(r.get("high_fixable", 0) for r in scanned)
+          lines.append("## Summary")
+          lines.append("")
+          lines.append(f"Images scanned: **{len(scanned)} of {len(SERVICES)}**. "
+                       "Counts are unique CVEs per image, added up across images.")
+          lines.append("")
+          lines.append("| Severity | Total | With a fix (blocking) | No fix (accepted) |")
+          lines.append("|---|---|---|---|")
+          lines.append(f"| Critical | {tot['critical']} | {fix_c} | {tot['critical'] - fix_c} |")
+          lines.append(f"| High | {tot['high']} | {fix_h} | {tot['high'] - fix_h} |")
+          lines.append(f"| Medium | {tot['medium']} | - | - |")
+          lines.append(f"| Low | {tot['low']} | - | - |")
+          lines.append("")
+          lines.append("## Per image")
+          lines.append("")
+          lines.append("| Service | Critical | High | Fixable Critical/High | Medium | Low | Status |")
+          lines.append("|---|---|---|---|---|---|---|")
+          for row in rows:
+              lines.append("| " + " | ".join(cell(c) for c in row) + " |")
+          lines.append("")
+
+          detail = sorted(
+              (f for f in findings if str(f.get("severity", "")).upper() in ("CRITICAL", "HIGH")),
+              key=lambda f: (not f.get("fixable"), str(f.get("severity")) != "CRITICAL",
+                             f["service"], str(f.get("cve"))),
+          )
+          lines += ["## CRITICAL / HIGH findings", ""]
+          if not detail:
+              lines += ["None.", ""]
+          else:
+              lines.append("| Action | Service | Severity | CVE | Library | Installed | Fixed in |")
+              lines.append("|---|---|---|---|---|---|---|")
+              for f in detail:
+                  lines.append("| " + " | ".join(cell(x) for x in (
+                      f["action"], f["service"], f.get("severity"), f.get("cve"),
+                      f.get("library"), f.get("installed"), f.get("fixed"))) + " |")
+              lines.append("")
+          lines.append("Medium/low findings and the full list are in `grype-findings.csv` (artifact `grype-security-report`).")
+
+          report = "\n".join(lines) + "\n"
+          with open(os.path.join(OUT_DIR, "grype-report.md"), "w") as fh:
+              fh.write(report)
+
+          summary = report
+          if len(summary) > SUMMARY_LIMIT:
+              summary = summary[:summary.rfind("\n", 0, SUMMARY_LIMIT)] + \
+                  "\n\n_Report truncated - download artifact `grype-security-report` for the full list._\n"
+          print(summary)
+          with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as fh:
+              fh.write(summary)
+
+          if blocking:
+              print(f"::error::{blocking} CRITICAL/HIGH vulnerabilities have a fix available")
+          if missing:
+              print("::error::Missing Grype report for: " + ", ".join(missing))
+          if no_fix:
+              print(f"::warning::{no_fix} CRITICAL/HIGH vulnerabilities have no fix available (accepted, not blocking)")
+
+          with open(os.environ.get("GITHUB_ENV", os.devnull), "a") as fh:
+              fh.write(f"BLOCKING_FINDINGS={'true' if failed else 'false'}\n")
+          PYEOF
+
+      - name: Upload Grype report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: grype-security-report
+          path: grype-report/
+          retention-days: 30
+
+      - name: Fail if fixable CRITICAL/HIGH vulnerabilities are found or a scan report is missing
+        if: env.BLOCKING_FINDINGS == 'true'
+        run: |
+          echo "Failing pipeline: CRITICAL/HIGH vulnerabilities with a fix were found, or a Grype report is missing."
+          echo "See the Grype report in the job summary and the grype-security-report artifact."
+          exit 1
+
+  create-release:
+    name: Create release tag
+    needs: [build-images, acceptance-test, grype-scan, grype-report]
+    # Runs only when acceptance tests passed AND the Grype gate passed (or Grype was switched off)
+    if: ${{ !cancelled() && needs.build-images.result == 'success' && needs.acceptance-test.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.grype-scan.result) && contains(fromJSON('["success","skipped"]'), needs.grype-report.result) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: CBIIT
+          repositories: |
+            crdc-datahub-codebase
+            crdc-datahub-monorepo-devops
+            ctos-ghr-katalon-test
+          permission-actions: write
+          permission-contents: read
+          permission-checks: read
+
+      - name: Run create-release.yml
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          bash .github/scripts/dispatch-and-wait.sh "$DEVOPS_REPO" create-release.yml "$DEVOPS_REF" \
+            release_image=${{ needs.build-images.outputs.image_tag }}
+
+  # Terminal "Successful" node: only when the release tag was actually created
+  successful:
+    name: Successful
+    needs: [unit-test, build-images, deploy, acceptance-test, grype-scan, grype-report, create-release]
+    if: ${{ !failure() && !cancelled() && needs.create-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      IMAGE_TAG: ${{ needs.build-images.outputs.image_tag }}
+    steps:
+      - run: |
+          echo "Pipeline succeeded for $BRANCH (image tag: $IMAGE_TAG)"
+          {
+            echo "### Pipeline successful :white_check_mark:"
+            echo "- Branch: \`$BRANCH\`"
+            echo "- Image tag / release: \`$IMAGE_TAG\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Mirrors the red "Failed" node in the diagram
+  report-failure:
+    name: Failed
+    if: failure()
+    needs: [unit-test, build-images, deploy, acceptance-test, grype-scan, grype-report, create-release]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Pipeline failed - see the failed job above."
+          echo "### Pipeline failed :x:" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+  # Final job: Slack notification, always runs after everything else has finished
+  notify-slack:
+    name: Slack Notification
+    if: ${{ always() }}
+    needs: [unit-test, build-images, deploy, acceptance-test, grype-scan, grype-report, create-release, successful, report-failure]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Slack Notification
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        uses: act10ns/slack@87c73aef9f8838eb6feae81589a6b1487a4a9e08  # v1.6.0
+        with:
+          status: ${{ contains(needs.*.result, 'failure') && 'failure' || (contains(needs.*.result, 'cancelled') && 'cancelled' || 'success') }}
+          #message: "Master CICD pipeline (${{ inputs.branch }}) image ${{ needs.build-images.outputs.image_tag || 'n/a' }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
