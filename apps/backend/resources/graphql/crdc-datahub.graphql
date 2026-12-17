@@ -1134,7 +1134,7 @@ type Query {
     getMessages(conversationType: ConversationType!, conversationID: ID!, first: Int = 100, offset: Int = 0): Messages!
     "Messaging: one message, for users who can send to or view its conversation. A message whose conversation type has messaging switched off is reported the same as a missing message."
     getMessageByID(_id: ID!): Message!
-    "Messaging: unread totals per conversation for the caller; the login indicator. Conversations whose messaging is switched off or that the caller can no longer read are left out."
+    "Messaging: whether the caller has unread messages in a conversation they can read; the login indicator. Conversations whose messaging is switched off or that the caller can no longer read do not count."
     getUnreadMessageSummary: UnreadMessageSummary!
     "Messaging: the caller's unread messages across conversations, newest first. first is 0 to 100."
     getUnreadMessages(first: Int = 100, offset: Int = 0): UnreadMessages!
@@ -1183,20 +1183,10 @@ type Messages {
     messages: [Message!]!
 }
 
-"One conversation with unread messages."
-type UnreadConversation {
-    conversationType: ConversationType!
-    conversationID: ID!
-    unreadCount: Int!
-    "Time of the newest message in the conversation"
-    latestUnreadAt: Date!
-}
-
-"Login indicator data: show the icon when totalUnread is above 0."
+"Login indicator data: show the icon when hasUnread is true. getUnreadMessages lists the unread messages."
 type UnreadMessageSummary {
-    totalUnread: Int!
-    "Conversations with unread messages, newest first"
-    conversations: [UnreadConversation!]!
+    "True when the caller has an unread message in a conversation they can read"
+    hasUnread: Boolean!
 }
 
 "One page of the caller's unread messages across all conversations."

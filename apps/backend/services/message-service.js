@@ -8,6 +8,7 @@ const {
   MESSAGING_FEATURE_FLAG,
   SRF_MESSAGE_STATUSES,
   DATA_SUBMISSION_TERMINAL_STATUSES,
+  UNREAD_ACCESS_CHECK_BATCH_SIZE,
 } = require("../constants/message-constants");
 const { USER } = require("../crdc-datahub-database-drivers/constants/user-constants");
 const {
@@ -186,39 +187,6 @@ function getLastReadSequenceNumber(readStatus) {
 }
 
 /**
- * Unread messages according to a read-status row: latest minus last read, never negative.
- * @param {object|null|undefined} readStatus The user's read-status row
- * @returns {number}
- */
-function countUnreadFromRow(readStatus) {
-  const latest = readStatus?.latestSequenceNumber;
-  if (typeof latest !== "number" || Number.isNaN(latest)) {
-    return 0;
-  }
-  return Math.max(0, latest - getLastReadSequenceNumber(readStatus));
-}
-
-/**
- * Builds the unread summary: the total and the conversations, newest first.
- * @param {object[]|null|undefined} conversations Entries with unreadCount and latestUnreadAt
- * @returns {{ totalUnread: number, conversations: object[] }}
- */
-function toUnreadSummary(conversations) {
-  const list = conversations ?? [];
-  return {
-    totalUnread: list.reduce((sum, entry) => sum + entry.unreadCount, 0),
-    conversations: list
-      .map(({ conversationType, conversationID, unreadCount, latestUnreadAt }) => ({
-        conversationType,
-        conversationID,
-        unreadCount,
-        latestUnreadAt,
-      }))
-      .sort((a, b) => new Date(b.latestUnreadAt) - new Date(a.latestUnreadAt)),
-  };
-}
-
-/**
  * True when the user owns the SRF and has submission_request:view own or all scope.
  * @param {UserScope} viewScope The user's submission_request:view scope
  * @param {string} userID The user's ID
@@ -287,10 +255,6 @@ class MessageService {
   _resolveSeenSequenceNumber = resolveSeenSequenceNumber;
 
   _getLastReadSequenceNumber = getLastReadSequenceNumber;
-
-  _countUnreadFromRow = countUnreadFromRow;
-
-  _toUnreadSummary = toUnreadSummary;
 
   _canReadSrf = canReadSrf;
 
@@ -505,15 +469,16 @@ class MessageService {
   }
 
   /**
-   * GraphQL resolver for getUnreadMessageSummary. Unread totals per conversation, from the read-status rows.
+   * GraphQL resolver for getUnreadMessageSummary. Whether the caller has an unread message in a
+   * conversation they can still read; this is the login indicator. getUnreadMessages says which
+   * conversations and messages.
    * @param {object} params GraphQL arguments (none)
    * @param {object} context GraphQL context with userInfo
-   * @returns {Promise<{ totalUnread: number, conversations: object[] }>}
+   * @returns {Promise<{ hasUnread: boolean }>}
    */
   async getUnreadMessageSummary(params, context) {
     verifySession(context).verifyInitialized();
-    const conversations = await this._loadUnreadConversations(context.userInfo);
-    return this._toUnreadSummary(conversations);
+    return { hasUnread: await this._hasUnreadConversation(context.userInfo) };
   }
 
   /**
@@ -553,18 +518,17 @@ class MessageService {
   }
 
   /**
-   * The caller's conversations with unread messages, newest first, limited to those whose messaging
-   * is on and that the caller can still read. A conversation whose access check fails is logged and
-   * left out.
+   * The caller's conversations that have unread messages, before any access check. Every
+   * read-status row of a type whose messaging is on is a candidate, whatever its `viewed` flag or
+   * sequence numbers say, and the messages decide which of them have unread ones. This way a row
+   * left stale by a failed read-status write cannot hide a conversation.
    * @param {object} user Session user
-   * @returns {Promise<{ conversationType: string, conversationID: string, unreadCount: number, latestUnreadAt: Date, afterSequenceNumber: number }[]>}
+   * @returns {Promise<{ conversationType: string, conversationID: string, afterSequenceNumber: number }[]>}
+   *   afterSequenceNumber is the last message the user has read
    */
-  async _loadUnreadConversations(user) {
-    const rows = (await this.messageReadStatusDAO.listUnviewedByUser(user._id)) ?? [];
-    const withUnread = rows
-      .map((row) => ({ row, unreadCount: this._countUnreadFromRow(row) }))
-      .filter(({ unreadCount }) => unreadCount > 0);
-    const types = [...new Set(withUnread.map(({ row }) => row.conversationType))];
+  async _findUnreadConversations(user) {
+    const rows = (await this.messageReadStatusDAO.listByUser(user._id)) ?? [];
+    const types = [...new Set(rows.map((row) => row.conversationType))];
     const enabledTypes = new Set();
     await Promise.all(
       types.map(async (type) => {
@@ -573,67 +537,106 @@ class MessageService {
         }
       })
     );
-    const candidates = withUnread.filter(({ row }) => enabledTypes.has(row.conversationType));
-    if (candidates.length === 0) {
-      return [];
-    }
-    const readable = await this._filterReadableConversations(
-      user,
-      candidates.map(({ row }) => row)
-    );
-    return candidates
-      .filter((_, index) => readable[index])
-      .map(({ row, unreadCount }) => ({
+    const scopes = rows
+      .filter((row) => enabledTypes.has(row.conversationType))
+      .map((row) => ({
         conversationType: row.conversationType,
         conversationID: row.conversationID,
-        unreadCount,
-        latestUnreadAt: row.latestMessageAt,
         afterSequenceNumber: this._getLastReadSequenceNumber(row),
       }));
+    if (scopes.length === 0) {
+      return [];
+    }
+    const found = (await this.messageDAO.listConversationsWithUnread(user._id, scopes)) ?? [];
+    const afterByConversation = new Map(
+      scopes.map(({ conversationType, conversationID, afterSequenceNumber }) => [
+        `${conversationType}:${conversationID}`,
+        afterSequenceNumber,
+      ])
+    );
+    return found.map(({ conversationType, conversationID }) => ({
+      conversationType,
+      conversationID,
+      afterSequenceNumber: afterByConversation.get(`${conversationType}:${conversationID}`),
+    }));
   }
 
   /**
-   * Whether the user can read each conversation, in row order. SRF conversations are checked
-   * together: the user's scopes once and the SRF owners in one read. Data Submission conversations
-   * are checked one at a time. A failed check is logged and its conversations count as unreadable.
+   * The caller's conversations with unread messages that they can still read. A conversation whose
+   * access check fails is logged and left out.
    * @param {object} user Session user
-   * @param {{ conversationType: string, conversationID: string }[]} rows Read-status rows
+   * @returns {Promise<{ conversationType: string, conversationID: string, afterSequenceNumber: number }[]>}
+   */
+  async _loadUnreadConversations(user) {
+    const found = await this._findUnreadConversations(user);
+    if (found.length === 0) {
+      return [];
+    }
+    const readable = await this._filterReadableConversations(user, found);
+    return found.filter((_, index) => readable[index]);
+  }
+
+  /**
+   * True when the caller has unread messages in at least one conversation they can still read.
+   * Access is checked a slice of conversations at a time and stops at the first slice with a
+   * readable one, so a typical user costs one small check.
+   * @param {object} user Session user
+   * @returns {Promise<boolean>}
+   */
+  async _hasUnreadConversation(user) {
+    const found = await this._findUnreadConversations(user);
+    // Each slice is checked only after the previous one had no readable conversation
+    const hasReadableFrom = async (start) => {
+      if (start >= found.length) {
+        return false;
+      }
+      const slice = found.slice(start, start + UNREAD_ACCESS_CHECK_BATCH_SIZE);
+      const readable = await this._filterReadableConversations(user, slice);
+      return readable.includes(true) || hasReadableFrom(start + UNREAD_ACCESS_CHECK_BATCH_SIZE);
+    };
+    return hasReadableFrom(0);
+  }
+
+  /**
+   * Whether the user can read each conversation, in entry order. SRF conversations are checked
+   * together and so are Data Submission conversations: each type looks up the user's scopes once and
+   * reads its records in one query. A failed check is logged and its conversations count as unreadable.
+   * @param {object} user Session user
+   * @param {{ conversationType: string, conversationID: string }[]} entries Conversations to check
    * @returns {Promise<boolean[]>}
    */
-  async _filterReadableConversations(user, rows) {
-    const srfIDs = rows
-      .filter((row) => row.conversationType === CONVERSATION_TYPE.SRF)
-      .map((row) => row.conversationID);
-    let readableSrfIDs = new Set();
-    if (srfIDs.length > 0) {
-      try {
-        readableSrfIDs = await this._readableSrfConversations(user, srfIDs);
-      } catch (error) {
-        console.error("Failed to check access to SRF conversations with unread messages:", {
-          error: error.message,
-          conversationCount: srfIDs.length,
-        });
+  async _filterReadableConversations(user, entries) {
+    const idsOfType = (type) =>
+      entries
+        .filter((entry) => entry.conversationType === type)
+        .map((entry) => entry.conversationID);
+    const readableOfType = async (type, label, check) => {
+      const ids = idsOfType(type);
+      if (ids.length === 0) {
+        return new Set();
       }
-    }
-    return Promise.all(
-      rows.map(async (row) => {
-        if (row.conversationType === CONVERSATION_TYPE.SRF) {
-          return readableSrfIDs.has(row.conversationID);
-        }
-        try {
-          return (
-            (await this._canReadConversation(user, row.conversationType, row.conversationID)) ===
-            true
-          );
-        } catch (error) {
-          console.error("Failed to check access to a conversation with unread messages:", {
-            error: error.message,
-            conversationType: row.conversationType,
-            conversationID: row.conversationID,
-          });
-          return false;
-        }
-      })
+      try {
+        return await check(user, ids);
+      } catch (error) {
+        console.error(`Failed to check access to ${label} conversations with unread messages:`, {
+          error: error.message,
+          conversationCount: ids.length,
+        });
+        return new Set();
+      }
+    };
+    const [readableSrfIDs, readableSubmissionIDs] = await Promise.all([
+      readableOfType(CONVERSATION_TYPE.SRF, "SRF", (u, ids) =>
+        this._readableSrfConversations(u, ids)
+      ),
+      readableOfType(CONVERSATION_TYPE.DATA_SUBMISSION, "Data Submission", (u, ids) =>
+        this._readableSubmissionConversations(u, ids)
+      ),
+    ]);
+    return entries.map((entry) =>
+      entry.conversationType === CONVERSATION_TYPE.SRF
+        ? readableSrfIDs.has(entry.conversationID)
+        : readableSubmissionIDs.has(entry.conversationID)
     );
   }
 
@@ -670,6 +673,53 @@ class MessageService {
   }
 
   /**
+   * The Data Submission conversations the user can read, out of the given ones. Reads the
+   * submissions in one query, with only the fields the access check uses, and shares one scope
+   * lookup per permission across all of them. Submissions that no longer exist are left out. A check
+   * that throws is logged and leaves out only its own submission.
+   * @param {object} user Session user
+   * @param {string[]} conversationIDs Data Submission IDs
+   * @returns {Promise<Set<string>>}
+   * @throws {Error} When the submissions cannot be read
+   */
+  async _readableSubmissionConversations(user, conversationIDs) {
+    if (!conversationIDs?.length) {
+      return new Set();
+    }
+    const submissions =
+      (await this.submissionDAO.findMany(
+        { _id: { $in: [...new Set(conversationIDs)] } },
+        {
+          projection: { _id: 1, submitterID: 1, studyID: 1, dataCommons: 1, collaborators: 1 },
+        }
+      )) ?? [];
+    const memo = new Map();
+    const readable = await Promise.all(
+      submissions.map(async (submission) => {
+        try {
+          return (
+            (await this._canReadTarget(
+              user,
+              CONVERSATION_TYPE.DATA_SUBMISSION,
+              submission,
+              memo
+            )) === true
+          );
+        } catch (error) {
+          console.error("Failed to check access to a Data Submission conversation:", {
+            error: error.message,
+            conversationID: submission._id,
+          });
+          return false;
+        }
+      })
+    );
+    return new Set(
+      submissions.filter((_, index) => readable[index]).map((submission) => submission._id)
+    );
+  }
+
+  /**
    * The user's scopes for a permission. With a memo, each permission is looked up once and the
    * result reused; a memo must only ever hold one user's scopes and should live for one check.
    * @param {object} user User whose scopes are resolved
@@ -688,18 +738,18 @@ class MessageService {
   }
 
   /**
-   * True when the user can read the conversation: anyone who can send, plus users with view access.
+   * True when the user can read a conversation whose target is already loaded: anyone who can send,
+   * plus users with view access.
    * @param {object} user Session user
    * @param {string} conversationType CONVERSATION_TYPE value
-   * @param {string} conversationID SRF or Data Submission ID
-   * @returns {Promise<boolean>}
+   * @param {object|null|undefined} target SRF conversation target or Data Submission document
+   * @param {Map} [memo] Scope lookups already made for this user in the current check
+   * @returns {Promise<boolean>} false when there is no target
    */
-  async _canReadConversation(user, conversationType, conversationID) {
-    const target = await this._loadConversationTarget(conversationType, conversationID);
+  async _canReadTarget(user, conversationType, target, memo) {
     if (!target) {
       return false;
     }
-    const memo = new Map();
     if (await this._canSend(user, conversationType, target, memo)) {
       return true;
     }

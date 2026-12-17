@@ -22,8 +22,7 @@ describe("MessageService", () => {
       dsRow2: { userID: "user-1", conversationType: "DATA_SUBMISSION", conversationID: "sub-2" },
     };
 
-    // Collaborators have their own unit tests; only the wiring is tested here.
-    // Per-row values are listed in row order and consumed one call at a time.
+    // Collaborators have their own unit tests; only the wiring is tested here
     const arrangeCollaborators = (input) => {
       if (input._readableSrfConversationsRejects) {
         jest
@@ -34,15 +33,16 @@ describe("MessageService", () => {
           .spyOn(service, "_readableSrfConversations")
           .mockResolvedValue(input._readableSrfConversationsReturns);
       }
-      jest.spyOn(service, "_canReadConversation").mockResolvedValue(undefined);
-      (input._canReadConversationReturns || []).forEach((value) => {
-        if (value && value.rejects) {
-          service._canReadConversation.mockRejectedValueOnce(new Error(value.rejects));
-        } else {
-          service._canReadConversation.mockResolvedValueOnce(value);
-        }
-      });
-      // A failed check is logged by the service; keep the output clean and check the log
+      if (input._readableSubmissionConversationsRejects) {
+        jest
+          .spyOn(service, "_readableSubmissionConversations")
+          .mockRejectedValue(new Error(input._readableSubmissionConversationsRejects));
+      } else {
+        jest
+          .spyOn(service, "_readableSubmissionConversations")
+          .mockResolvedValue(input._readableSubmissionConversationsReturns);
+      }
+      // A failed batch is logged by the service; keep the output clean and check the log
       jest.spyOn(console, "error").mockImplementation(() => {});
     };
 
@@ -60,7 +60,10 @@ describe("MessageService", () => {
       const result = await service._filterReadableConversations(input.user, input.rows);
       // Assert
       assertCalls(service._readableSrfConversations, expected._readableSrfConversationsCalledWith);
-      assertCalls(service._canReadConversation, expected._canReadConversationCalledWith);
+      assertCalls(
+        service._readableSubmissionConversations,
+        expected._readableSubmissionConversationsCalledWith
+      );
       expect(console.error).toHaveBeenCalledTimes(expected.consoleErrorCallCount);
       expect(result).toEqual(expected.result);
     };
@@ -68,18 +71,18 @@ describe("MessageService", () => {
     describe("golden path", () => {
       const goldenPathCases = [
         {
-          name: "should check all SRF rows in one batch and Data Submission rows one at a time, keeping row order",
+          name: "should check all SRF rows in one batch and all Data Submission rows in another batch, keeping row order",
           input: {
             user: BASE_CASE.user,
-            rows: [BASE_CASE.srfRow, BASE_CASE.dsRow, BASE_CASE.srfRow2],
+            rows: [BASE_CASE.srfRow, BASE_CASE.dsRow, BASE_CASE.srfRow2, BASE_CASE.dsRow2],
             _readableSrfConversationsReturns: new Set(["app-1", "app-2"]),
-            _canReadConversationReturns: [true],
+            _readableSubmissionConversationsReturns: new Set(["sub-1", "sub-2"]),
           },
           expected: {
             _readableSrfConversationsCalledWith: [[BASE_CASE.user, ["app-1", "app-2"]]],
-            _canReadConversationCalledWith: [[BASE_CASE.user, "DATA_SUBMISSION", "sub-1"]],
+            _readableSubmissionConversationsCalledWith: [[BASE_CASE.user, ["sub-1", "sub-2"]]],
             consoleErrorCallCount: 0,
-            result: [true, true, true],
+            result: [true, true, true, true],
           },
         },
       ];
@@ -98,59 +101,67 @@ describe("MessageService", () => {
           },
           expected: {
             _readableSrfConversationsCalledWith: [[BASE_CASE.user, ["app-1", "app-2"]]],
-            _canReadConversationCalledWith: [],
+            _readableSubmissionConversationsCalledWith: [],
             consoleErrorCallCount: 0,
             result: [false, true],
           },
         },
         {
-          name: "should mark a Data Submission row unreadable when its check returns false",
+          name: "should mark a Data Submission row unreadable when the batch leaves it out",
           input: {
             user: BASE_CASE.user,
             rows: [BASE_CASE.dsRow, BASE_CASE.dsRow2],
-            _canReadConversationReturns: [false, true],
+            _readableSubmissionConversationsReturns: new Set(["sub-2"]),
           },
           expected: {
             _readableSrfConversationsCalledWith: [],
-            _canReadConversationCalledWith: [
-              [BASE_CASE.user, "DATA_SUBMISSION", "sub-1"],
-              [BASE_CASE.user, "DATA_SUBMISSION", "sub-2"],
-            ],
+            _readableSubmissionConversationsCalledWith: [[BASE_CASE.user, ["sub-1", "sub-2"]]],
             consoleErrorCallCount: 0,
             result: [false, true],
           },
         },
         {
-          name: "should log once and mark only the SRF rows unreadable when the batch check fails",
+          name: "should log once and mark only the SRF rows unreadable when the SRF batch check fails",
           input: {
             user: BASE_CASE.user,
             rows: [BASE_CASE.srfRow, BASE_CASE.dsRow, BASE_CASE.srfRow2],
             _readableSrfConversationsRejects: "PBAC unavailable",
-            _canReadConversationReturns: [true],
+            _readableSubmissionConversationsReturns: new Set(["sub-1"]),
           },
           expected: {
             _readableSrfConversationsCalledWith: [[BASE_CASE.user, ["app-1", "app-2"]]],
-            _canReadConversationCalledWith: [[BASE_CASE.user, "DATA_SUBMISSION", "sub-1"]],
+            _readableSubmissionConversationsCalledWith: [[BASE_CASE.user, ["sub-1"]]],
             consoleErrorCallCount: 1,
             result: [false, true, false],
           },
         },
         {
-          name: "should log and mark only that row unreadable when one Data Submission check fails",
+          name: "should log once and mark only the Data Submission rows unreadable when the submission batch fails",
           input: {
             user: BASE_CASE.user,
             rows: [BASE_CASE.dsRow, BASE_CASE.srfRow, BASE_CASE.dsRow2],
             _readableSrfConversationsReturns: new Set(["app-1"]),
-            _canReadConversationReturns: [{ rejects: "scope failed" }, true],
+            _readableSubmissionConversationsRejects: "submission read failed",
           },
           expected: {
             _readableSrfConversationsCalledWith: [[BASE_CASE.user, ["app-1"]]],
-            _canReadConversationCalledWith: [
-              [BASE_CASE.user, "DATA_SUBMISSION", "sub-1"],
-              [BASE_CASE.user, "DATA_SUBMISSION", "sub-2"],
-            ],
+            _readableSubmissionConversationsCalledWith: [[BASE_CASE.user, ["sub-1", "sub-2"]]],
             consoleErrorCallCount: 1,
-            result: [false, true, true],
+            result: [false, true, false],
+          },
+        },
+        {
+          name: "should not start a Data Submission batch when there are no Data Submission rows",
+          input: {
+            user: BASE_CASE.user,
+            rows: [BASE_CASE.srfRow],
+            _readableSrfConversationsReturns: new Set(["app-1"]),
+          },
+          expected: {
+            _readableSrfConversationsCalledWith: [[BASE_CASE.user, ["app-1"]]],
+            _readableSubmissionConversationsCalledWith: [],
+            consoleErrorCallCount: 0,
+            result: [true],
           },
         },
       ];
@@ -165,36 +176,36 @@ describe("MessageService", () => {
           input: { user: BASE_CASE.user, rows: [] },
           expected: {
             _readableSrfConversationsCalledWith: [],
-            _canReadConversationCalledWith: [],
+            _readableSubmissionConversationsCalledWith: [],
             consoleErrorCallCount: 0,
             result: [],
           },
         },
         {
-          name: "should treat a Data Submission check that returns nothing as unreadable",
+          name: "should mark a Data Submission row unreadable when the batch returns no IDs",
           input: {
             user: BASE_CASE.user,
             rows: [BASE_CASE.dsRow],
-            _canReadConversationReturns: [undefined],
+            _readableSubmissionConversationsReturns: new Set(),
           },
           expected: {
             _readableSrfConversationsCalledWith: [],
-            _canReadConversationCalledWith: [[BASE_CASE.user, "DATA_SUBMISSION", "sub-1"]],
+            _readableSubmissionConversationsCalledWith: [[BASE_CASE.user, ["sub-1"]]],
             consoleErrorCallCount: 0,
             result: [false],
           },
         },
         {
-          name: "should log each failure and not throw when every check fails",
+          name: "should log each failure and not throw when both batches fail",
           input: {
             user: BASE_CASE.user,
             rows: [BASE_CASE.srfRow, BASE_CASE.dsRow],
             _readableSrfConversationsRejects: "PBAC unavailable",
-            _canReadConversationReturns: [{ rejects: "scope failed" }],
+            _readableSubmissionConversationsRejects: "submission read failed",
           },
           expected: {
             _readableSrfConversationsCalledWith: [[BASE_CASE.user, ["app-1"]]],
-            _canReadConversationCalledWith: [[BASE_CASE.user, "DATA_SUBMISSION", "sub-1"]],
+            _readableSubmissionConversationsCalledWith: [[BASE_CASE.user, ["sub-1"]]],
             consoleErrorCallCount: 2,
             result: [false, false],
           },

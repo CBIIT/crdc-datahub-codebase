@@ -125,6 +125,36 @@ class MessageDAO extends MongooseGenericDAO {
   }
 
   /**
+   * The conversations, out of the given ones, that have at least one message from another user after
+   * the conversation's sequence number. Counted from the messages themselves, so it does not depend
+   * on read-status rows being up to date.
+   * @param {string} userID The reader; their own messages do not count
+   * @param {{ conversationType: string, conversationID: string, afterSequenceNumber: number }[]} conversations
+   * @returns {Promise<{ conversationType: string, conversationID: string }[]>} No particular order;
+   *   [] without a query when there are no conversations
+   */
+  async listConversationsWithUnread(userID, conversations) {
+    if (!conversations?.length) {
+      return [];
+    }
+    return this.aggregate([
+      { $match: { $or: unreadClauses(userID, conversations) } },
+      {
+        $group: {
+          _id: { conversationType: "$conversationType", conversationID: "$conversationID" },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          conversationType: "$_id.conversationType",
+          conversationID: "$_id.conversationID",
+        },
+      },
+    ]);
+  }
+
+  /**
    * Messages from other users after each given conversation's sequence number, newest first.
    * @param {string} userID The reader; their own messages are not included
    * @param {{ conversationType: string, conversationID: string, afterSequenceNumber: number }[]} conversations

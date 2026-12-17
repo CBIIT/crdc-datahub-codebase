@@ -48,15 +48,6 @@ class MessageReadStatusDAO extends MongooseGenericDAO {
   }
 
   /**
-   * The user's read-status records with unread messages, newest message first.
-   * @param {string} userID User ID
-   * @returns {Promise<object[]>}
-   */
-  async listUnviewedByUser(userID) {
-    return this.findMany({ userID, viewed: false }, { sort: { latestMessageAt: -1 } });
-  }
-
-  /**
    * Marks a conversation read up to a sequence number for one user. Never creates a row. Two ordered
    * writes: raise the last read mark, then set `viewed` only when no newer message has arrived.
    * The first write returns the row as it was before the raise, so concurrent calls each see a

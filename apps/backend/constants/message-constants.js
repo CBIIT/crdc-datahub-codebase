@@ -66,6 +66,13 @@ const DATA_SUBMISSION_TERMINAL_STATUSES = Object.freeze([
 const MESSAGES_PAGE_SIZE_MAX = 100;
 
 /**
+ * How many conversations with unread messages are access-checked together when looking for the
+ * first one the user can read. Keeps the common case to one small check and stops at the first
+ * readable conversation.
+ */
+const UNREAD_ACCESS_CHECK_BATCH_SIZE = 20;
+
+/**
  * Why the caller cannot send to a conversation they can read.
  * @type {Readonly<Object<string, string>>}
  */
@@ -78,6 +85,7 @@ const MESSAGE_READ_ONLY_REASON = Object.freeze({
 module.exports = {
   CONVERSATION_TYPE,
   MESSAGES_PAGE_SIZE_MAX,
+  UNREAD_ACCESS_CHECK_BATCH_SIZE,
   MESSAGE_READ_ONLY_REASON,
   CONVERSATION_TYPES,
   MESSAGING_FEATURE_FLAG,
