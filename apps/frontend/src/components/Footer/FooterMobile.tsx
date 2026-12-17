@@ -1,8 +1,7 @@
 import { styled } from "@mui/material";
-import { FC } from "react";
 import { Link } from "react-router-dom";
 
-import useFooterLinks from "@/hooks/useFooterLinks";
+import FooterData from "../../config/FooterConfig";
 
 import NewsletterForm from "./NewsletterForm";
 
@@ -247,9 +246,7 @@ const BottomFooter = styled("div")({
   },
 });
 
-const FooterMobile: FC = () => {
-  const footerConfig = useFooterLinks();
-
+const FooterMobile = () => {
   const handleDropdown = (param) => {
     document.getElementById(`${param}Dropdown`).classList.toggle("show");
     document.getElementById(`${param}Arrow`).classList.toggle("rotate");
@@ -259,7 +256,7 @@ const FooterMobile: FC = () => {
     <StyledFooter role="contentinfo" data-testid="mobile-footer">
       <FooterContainer>
         <FooterLinksContainer>
-          {footerConfig.link_sections.map((linkItem) => {
+          {FooterData.link_sections.map((linkItem) => {
             const linkKey = `link_${linkItem.title}`;
             return (
               <div className="dropdown" key={linkKey} data-testid="dropdown-section-group">
@@ -330,7 +327,7 @@ const FooterMobile: FC = () => {
           <div id="bottom-footer-contact-us">
             Contact Us
             <div id="bottom-footer-contact-links">
-              {footerConfig.contact_links.map((contactItem, contactidx) => {
+              {FooterData.contact_links.map((contactItem, contactidx) => {
                 const contactkey = `contact_${contactidx}`;
                 return contactItem.link.includes("http") ? (
                   <a
@@ -353,7 +350,7 @@ const FooterMobile: FC = () => {
           <div id="bottom-footer-follow-us">
             Follow Us
             <div id="bottom-footer-follow-us-links">
-              {footerConfig.followUs_links.map((followItem, followidx) => {
+              {FooterData.followUs_links.map((followItem, followidx) => {
                 const followkey = `follow_${followidx}`;
                 return (
                   <a
@@ -370,7 +367,7 @@ const FooterMobile: FC = () => {
             </div>
           </div>
           <div id="bottom-footer-gov-links">
-            {footerConfig.global_footer_links.map((linkItem, idx) => {
+            {FooterData.global_footer_links.map((linkItem, idx) => {
               const linkitemkey = `linkitem_${idx}`;
               return (
                 <a key={linkitemkey} href={linkItem.link} target="_blank" rel="noopener noreferrer">
