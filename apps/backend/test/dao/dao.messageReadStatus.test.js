@@ -50,25 +50,6 @@ describe("MessageReadStatusDAO", () => {
     });
   });
 
-  describe("hasUnread", () => {
-    it("returns true when an unviewed row exists", async () => {
-      const findFirstSpy = jest.spyOn(dao, "findFirst").mockResolvedValue({ _id: "rs-1" });
-
-      await expect(dao.hasUnread("user-1")).resolves.toBe(true);
-
-      expect(findFirstSpy).toHaveBeenCalledWith(
-        { userID: "user-1", viewed: false },
-        { projection: { _id: 1 } }
-      );
-    });
-
-    it("returns false when no unviewed row exists", async () => {
-      jest.spyOn(dao, "findFirst").mockResolvedValue(null);
-
-      await expect(dao.hasUnread("user-1")).resolves.toBe(false);
-    });
-  });
-
   describe("listByConversation", () => {
     it("filters by conversationType and conversationID", async () => {
       const findManySpy = jest.spyOn(dao, "findMany").mockResolvedValue([]);

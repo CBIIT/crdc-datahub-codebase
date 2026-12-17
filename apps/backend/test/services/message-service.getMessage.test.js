@@ -1,3 +1,4 @@
+const ERROR = require("../../constants/error-constants");
 const MessageService = require("../../services/message-service");
 
 describe("MessageService", () => {
@@ -69,22 +70,22 @@ describe("MessageService", () => {
         {
           name: "should throw when the ID is null",
           input: { messageID: null },
-          expected: { error: "MessageID cannot be null", findByIdCalled: false },
+          expected: { error: ERROR.MESSAGE.INVALID_MESSAGE_ID, findByIdCalled: false },
         },
         {
           name: "should throw when the ID is undefined",
           input: { messageID: undefined },
-          expected: { error: "MessageID cannot be null", findByIdCalled: false },
+          expected: { error: ERROR.MESSAGE.INVALID_MESSAGE_ID, findByIdCalled: false },
         },
         {
           name: "should throw when the ID is an empty string",
           input: { messageID: "" },
-          expected: { error: "MessageID cannot be null", findByIdCalled: false },
+          expected: { error: ERROR.MESSAGE.INVALID_MESSAGE_ID, findByIdCalled: false },
         },
         {
           name: "should throw when the ID is not a string",
           input: { messageID: 123 },
-          expected: { error: "MessageID cannot be null", findByIdCalled: false },
+          expected: { error: ERROR.MESSAGE.INVALID_MESSAGE_ID, findByIdCalled: false },
         },
       ];
 

@@ -39,6 +39,7 @@ describe("MessageService", () => {
         applicantID: "user-1",
         status: "In Progress",
         pendingConditions: [],
+        sequenceNumber: 3,
       },
       submission: { _id: "sub-1", submitterID: "user-1", status: "In Progress" },
       page: { skip: 0, limit: 100 },
@@ -273,6 +274,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 0,
               canSend: true,
               readOnlyReason: null,
@@ -331,6 +333,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 0,
               canSend: false,
               readOnlyReason: "You have view-only access to this conversation.",
@@ -395,6 +398,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: null,
               unreadCount: 0,
               canSend: true,
               readOnlyReason: null,
@@ -448,6 +452,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 60,
+              srfSequenceNumber: 3,
               unreadCount: 0,
               canSend: true,
               readOnlyReason: null,
@@ -496,6 +501,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 0,
               canSend: true,
               readOnlyReason: null,
@@ -539,6 +545,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 0,
               canSend: true,
               readOnlyReason: null,
@@ -623,6 +630,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 1,
               canSend: true,
               readOnlyReason: null,
@@ -671,6 +679,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 1,
               canSend: true,
               readOnlyReason: null,
@@ -711,7 +720,14 @@ describe("MessageService", () => {
             _loadUnreadCountCalledWith: [CONVERSATION_TYPE.SRF, "app-1", "user-1", null],
             _isViewedCalled: false,
             _toMessageResponseCalled: false,
-            result: { total: 0, unreadCount: 0, canSend: true, readOnlyReason: null, messages: [] },
+            result: {
+              total: 0,
+              unreadCount: 0,
+              canSend: true,
+              readOnlyReason: null,
+              srfSequenceNumber: 3,
+              messages: [],
+            },
           },
         },
         {
@@ -754,10 +770,75 @@ describe("MessageService", () => {
             ],
             _isViewedCalled: false,
             _toMessageResponseCalled: false,
-            result: { total: 2, unreadCount: 0, canSend: true, readOnlyReason: null, messages: [] },
+            result: {
+              total: 2,
+              unreadCount: 0,
+              canSend: true,
+              readOnlyReason: null,
+              srfSequenceNumber: 3,
+              messages: [],
+            },
           },
         },
       ];
+
+      const edgeCasesWithoutSrfSequenceNumber = [
+        {
+          name: "should return a null SRF sequence number when the SRF target has none",
+          input: {
+            params: BASE_CASE.params,
+            context: BASE_CASE.context,
+            _parsePaginationReturns: BASE_CASE.page,
+            _authorizeReadReturns: {
+              target: {
+                _id: "app-1",
+                applicantID: "user-1",
+                status: "In Progress",
+                pendingConditions: [],
+              },
+              hasSendPermission: true,
+            },
+            listByConversationReturns: [],
+            countByConversationReturns: 0,
+            findByUserAndConversationReturns: null,
+            _loadSenderNamesReturns: new Map(),
+            _getSendStateReturns: BASE_CASE.openState,
+            _loadUnreadCountReturns: 0,
+          },
+          expected: {
+            _verifyEnabledCalledWith: [CONVERSATION_TYPE.SRF],
+            _parsePaginationCalledWith: [100, 0],
+            _authorizeReadCalledWith: [BASE_CASE.context.userInfo, CONVERSATION_TYPE.SRF, "app-1"],
+            listByConversationCalledWith: [CONVERSATION_TYPE.SRF, "app-1", BASE_CASE.page],
+            countByConversationCalledWith: [CONVERSATION_TYPE.SRF, "app-1"],
+            findByUserAndConversationCalledWith: ["user-1", CONVERSATION_TYPE.SRF, "app-1"],
+            _loadSenderNamesCalledWith: [[]],
+            _getSendStateCalledWith: [
+              CONVERSATION_TYPE.SRF,
+              {
+                _id: "app-1",
+                applicantID: "user-1",
+                status: "In Progress",
+                pendingConditions: [],
+              },
+              true,
+            ],
+            _loadUnreadCountCalledWith: [CONVERSATION_TYPE.SRF, "app-1", "user-1", null],
+            _isViewedCalledWith: [],
+            _toMessageResponseCalledWith: [],
+            result: {
+              total: 0,
+              unreadCount: 0,
+              canSend: true,
+              readOnlyReason: null,
+              srfSequenceNumber: null,
+              messages: [],
+            },
+          },
+        },
+      ];
+
+      it.each(edgeCasesWithoutSrfSequenceNumber)("$name", runCase);
 
       it.each(edgeCasesEmptyPage)("$name", async ({ input, expected }) => {
         // Arrange
@@ -816,6 +897,7 @@ describe("MessageService", () => {
             ],
             result: {
               total: 2,
+              srfSequenceNumber: 3,
               unreadCount: 0,
               canSend: true,
               readOnlyReason: null,

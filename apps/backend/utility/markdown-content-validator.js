@@ -3,12 +3,18 @@ const { marked } = require("marked");
 const { MESSAGE_LINK_SCHEMES, MESSAGE_IMAGE_SCHEMES } = require("../constants/message-constants");
 
 /**
- * C0 controls except tab, line feed and carriage return; DEL and C1 controls; and the bidirectional
- * embedding, override and isolate characters, which can make text display differently from its content.
+ * Inclusive UTF-16 code unit ranges that messages may not contain: C0 controls except tab, line feed
+ * and carriage return; DEL and C1 controls; and the bidirectional embedding, override and isolate
+ * characters, which can make text display differently from its content.
  */
-const DISALLOWED_CHARACTERS_PATTERN =
-  // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+const DISALLOWED_CHARACTER_RANGES = Object.freeze([
+  [0x00, 0x08],
+  [0x0b, 0x0c],
+  [0x0e, 0x1f],
+  [0x7f, 0x9f],
+  [0x202a, 0x202e],
+  [0x2066, 0x2069],
+]);
 const URL_SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):/i;
 const RELATIVE_URL_START_PATTERN = /^(\/|#|\?|\.\/|\.\.\/)/;
 const URL_LEADING_SEGMENT_END_PATTERN = /[/?#]/;
@@ -21,6 +27,21 @@ const VALIDATION_ERROR = Object.freeze({
   UNSAFE_LINK: "UNSAFE_LINK",
   DISALLOWED_CHARACTERS: "DISALLOWED_CHARACTERS",
 });
+
+/**
+ * True when the text contains a character in DISALLOWED_CHARACTER_RANGES. Stops at the first one.
+ * @param {string} text Text to check
+ * @returns {boolean}
+ */
+function hasDisallowedCharacter(text) {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (DISALLOWED_CHARACTER_RANGES.some(([low, high]) => code >= low && code <= high)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * True when a link or image URL uses an allowed scheme or is clearly relative.
@@ -110,7 +131,7 @@ function findTokenError(tokens) {
  * @returns {string|null} null when the text is valid, otherwise a VALIDATION_ERROR value
  */
 function validateMarkdownContent(text) {
-  if (DISALLOWED_CHARACTERS_PATTERN.test(text)) {
+  if (hasDisallowedCharacter(text)) {
     return VALIDATION_ERROR.DISALLOWED_CHARACTERS;
   }
   const tokens = marked.lexer(text, { gfm: true });

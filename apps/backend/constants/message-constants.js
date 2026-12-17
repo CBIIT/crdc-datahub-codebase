@@ -1,4 +1,5 @@
 const APPLICATION_STATUS = require("./application-constants");
+const ERROR = require("./error-constants");
 const { FEATURE_FLAGS } = require("./feature-flag-constants");
 const SUBMISSION_STATUS = require("./submission-constants");
 
@@ -65,18 +66,26 @@ const DATA_SUBMISSION_TERMINAL_STATUSES = Object.freeze([
 const MESSAGES_PAGE_SIZE_MAX = 100;
 
 /**
+ * How many conversations with unread messages are access-checked together when looking for the
+ * first one the user can read. Keeps the common case to one small check and stops at the first
+ * readable conversation.
+ */
+const UNREAD_ACCESS_CHECK_BATCH_SIZE = 20;
+
+/**
  * Why the caller cannot send to a conversation they can read.
  * @type {Readonly<Object<string, string>>}
  */
 const MESSAGE_READ_ONLY_REASON = Object.freeze({
-  NOT_SAVED: "Messages can be sent after the Submission Request is saved.",
-  CLOSED: "Messages can no longer be sent for this conversation.",
+  NOT_SAVED: ERROR.MESSAGE.NOT_SAVED,
+  CLOSED: ERROR.MESSAGE.INVALID_STATE,
   VIEW_ONLY: "You have view-only access to this conversation.",
 });
 
 module.exports = {
   CONVERSATION_TYPE,
   MESSAGES_PAGE_SIZE_MAX,
+  UNREAD_ACCESS_CHECK_BATCH_SIZE,
   MESSAGE_READ_ONLY_REASON,
   CONVERSATION_TYPES,
   MESSAGING_FEATURE_FLAG,

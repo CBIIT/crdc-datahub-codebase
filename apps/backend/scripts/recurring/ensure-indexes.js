@@ -180,6 +180,11 @@ const INDEXES = [
     name: "nextRevisionId_1",
   },
   {
+    collection: APPLICATION_COLLECTION,
+    keys: { applicantID: 1 },
+    name: "applicantID_1",
+  },
+  {
     collection: LOG_COLLECTION,
     keys: { eventType: 1, userEmail: 1, userIDP: 1, timestamp: -1 },
     name: "eventType_1_userEmail_1_userIDP_1_timestamp_-1",

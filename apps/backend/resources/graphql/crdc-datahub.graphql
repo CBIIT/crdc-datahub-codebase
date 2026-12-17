@@ -1132,8 +1132,12 @@ type Query {
 
     "Messaging: one page of a conversation, oldest first, for users who can send to it or view it. first is 0 to 100."
     getMessages(conversationType: ConversationType!, conversationID: ID!, first: Int = 100, offset: Int = 0): Messages!
-    "Messaging: one message, for users who can send to or view its conversation."
+    "Messaging: one message, for users who can send to or view its conversation. A message whose conversation type has messaging switched off is reported the same as a missing message."
     getMessageByID(_id: ID!): Message!
+    "Messaging: whether the caller has unread messages in a conversation they can read; the login indicator. Conversations whose messaging is switched off or that the caller can no longer read do not count."
+    getUnreadMessageSummary: UnreadMessageSummary!
+    "Messaging: the caller's unread messages across conversations, newest first. first is 0 to 100."
+    getUnreadMessages(first: Int = 100, offset: Int = 0): UnreadMessages!
 }
 "Kind of record a conversation belongs to."
 enum ConversationType {
@@ -1174,6 +1178,22 @@ type Messages {
     canSend: Boolean!
     "Why the caller cannot send; null when canSend is true"
     readOnlyReason: String
+    "SRF Seq# of the conversation's SRF revision; null for Data Submission conversations"
+    srfSequenceNumber: Int
+    messages: [Message!]!
+}
+
+"Login indicator data: show the icon when hasUnread is true. getUnreadMessages lists the unread messages."
+type UnreadMessageSummary {
+    "True when the caller has an unread message in a conversation they can read"
+    hasUnread: Boolean!
+}
+
+"One page of the caller's unread messages across all conversations."
+type UnreadMessages {
+    "All unread messages, not just this page"
+    total: Int!
+    "Newest first; each message has viewed set to false"
     messages: [Message!]!
 }
 
@@ -1190,6 +1210,8 @@ type Mutation {
 
     "Messaging: the SRF or Data Submission owner, an edit collaborator (Data Submission only), or a reviewer posts a message. Rejected when the conversation is read-only."
     sendMessage(conversationType: ConversationType!, conversationID: ID!, messageContent: String!): Message!
+    "Messaging: marks a conversation read up to latestSeenSequenceNumber (default: all). Returns the number of messages newly marked as viewed."
+    markMessagesViewed(conversationType: ConversationType!, conversationID: ID!, latestSeenSequenceNumber: Int): Int!
 
     "Fed lead initiated operations"
     reviewApplication (_id: ID!): Application # same as getApplication but will set Application to "In Review" state

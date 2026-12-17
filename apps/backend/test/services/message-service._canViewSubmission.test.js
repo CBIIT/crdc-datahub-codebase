@@ -47,6 +47,7 @@ describe("MessageService", () => {
               BASE_CASE.user,
               DATA_SUBMISSION.VIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: true,
           },
@@ -69,6 +70,7 @@ describe("MessageService", () => {
               BASE_CASE.user,
               DATA_SUBMISSION.VIEW,
               BASE_CASE.submission,
+              undefined,
             ],
             result: false,
           },
@@ -98,6 +100,26 @@ describe("MessageService", () => {
           .mockRejectedValue(new Error(input._hasSubmissionScopeRejects));
         // Act + Assert
         await expect(service._canViewSubmission(...input.args)).rejects.toThrow(expected.error);
+      });
+    });
+
+    describe("scope memo", () => {
+      const memoCases = [
+        {
+          name: "should pass the memo to the scope check",
+          input: { args: [BASE_CASE.user, BASE_CASE.submission] },
+          expected: { memoIndex: 3 },
+        },
+      ];
+
+      it.each(memoCases)("$name", async ({ input, expected }) => {
+        // Arrange
+        jest.spyOn(service, "_hasSubmissionScope").mockResolvedValue(true);
+        const memo = new Map();
+        // Act
+        await service._canViewSubmission(...input.args, memo);
+        // Assert
+        expect(service._hasSubmissionScope.mock.calls[0][expected.memoIndex]).toBe(memo);
       });
     });
   });

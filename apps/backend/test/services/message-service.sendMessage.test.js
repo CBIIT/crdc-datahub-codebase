@@ -912,7 +912,7 @@ describe("MessageService", () => {
 
       const errorCasesClosedConversations = [
         {
-          name: "should throw an invalid-state error when the SRF is New",
+          name: "should throw the not-saved error when the SRF is New",
           input: {
             params: BASE_CASE.srfParams,
             context: BASE_CASE.context,
@@ -925,7 +925,23 @@ describe("MessageService", () => {
             },
             _canSendReturns: true,
           },
-          expected: { error: ERROR.MESSAGE.INVALID_STATE },
+          expected: { error: ERROR.MESSAGE.NOT_SAVED },
+        },
+        {
+          name: "should throw the permission error, not the not-saved error, when a caller who cannot send targets a New SRF",
+          input: {
+            params: BASE_CASE.srfParams,
+            context: BASE_CASE.context,
+            validateMarkdownContentReturns: null,
+            _loadConversationTargetReturns: {
+              _id: "app-1",
+              applicantID: "user-1",
+              status: APPLICATION_STATUS.NEW,
+              pendingConditions: [],
+            },
+            _canSendReturns: false,
+          },
+          expected: { error: ERROR.MESSAGE.INVALID_PERMISSION },
         },
         {
           name: "should throw an invalid-state error when the SRF is Rejected",
