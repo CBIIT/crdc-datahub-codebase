@@ -1,7 +1,8 @@
 import { styled } from "@mui/material";
+import { FC } from "react";
 import { Link } from "react-router-dom";
 
-import FooterData from "../../config/FooterConfig";
+import useFooterLinks from "@/hooks/useFooterLinks";
 
 import NewsletterForm from "./NewsletterForm";
 
@@ -246,7 +247,9 @@ const BottomFooter = styled("div")({
   },
 });
 
-const FooterMobile = () => {
+const FooterMobile: FC = () => {
+  const footerConfig = useFooterLinks();
+
   const handleDropdown = (param) => {
     document.getElementById(`${param}Dropdown`).classList.toggle("show");
     document.getElementById(`${param}Arrow`).classList.toggle("rotate");
@@ -256,7 +259,7 @@ const FooterMobile = () => {
     <StyledFooter role="contentinfo" data-testid="mobile-footer">
       <FooterContainer>
         <FooterLinksContainer>
-          {FooterData.link_sections.map((linkItem) => {
+          {footerConfig.link_sections.map((linkItem) => {
             const linkKey = `link_${linkItem.title}`;
             return (
               <div className="dropdown" key={linkKey} data-testid="dropdown-section-group">
@@ -327,7 +330,7 @@ const FooterMobile = () => {
           <div id="bottom-footer-contact-us">
             Contact Us
             <div id="bottom-footer-contact-links">
-              {FooterData.contact_links.map((contactItem, contactidx) => {
+              {footerConfig.contact_links.map((contactItem, contactidx) => {
                 const contactkey = `contact_${contactidx}`;
                 return contactItem.link.includes("http") ? (
                   <a
@@ -350,7 +353,7 @@ const FooterMobile = () => {
           <div id="bottom-footer-follow-us">
             Follow Us
             <div id="bottom-footer-follow-us-links">
-              {FooterData.followUs_links.map((followItem, followidx) => {
+              {footerConfig.followUs_links.map((followItem, followidx) => {
                 const followkey = `follow_${followidx}`;
                 return (
                   <a
@@ -367,7 +370,7 @@ const FooterMobile = () => {
             </div>
           </div>
           <div id="bottom-footer-gov-links">
-            {FooterData.global_footer_links.map((linkItem, idx) => {
+            {footerConfig.global_footer_links.map((linkItem, idx) => {
               const linkitemkey = `linkitem_${idx}`;
               return (
                 <a key={linkitemkey} href={linkItem.link} target="_blank" rel="noopener noreferrer">
