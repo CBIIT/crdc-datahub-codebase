@@ -19,7 +19,10 @@ from common.constants import (
     STS_DATA_RESOURCE_CONFIG,
     STS_DATA_RESOURCE_API,
     DATA_COMMONS_LIST,
-    HIDDEN_MODELS,
+    CONFIG_TYPE,
+    TIER_CONFIG,
+    MODEL_CONTENT_REPO_URL,
+    MODEL_CONTENT_PATH,
     KEY,
     PROPERTY,
     MODEL,
@@ -29,13 +32,19 @@ from common.constants import (
 
 # ==================== Fixtures ====================
 
+@pytest.fixture(autouse=True)
+def mock_fetch_hidden_models():
+    """Mock the content.json hidden models lookup so no test makes an HTTP call"""
+    with patch('pv_puller_v2.fetch_hidden_models', return_value=["model3"]) as mock_fetch:
+        yield mock_fetch
+
+
 @pytest.fixture
 def mock_mongo_dao():
     """Mock MongoDB Data Access Object"""
     dao = MagicMock()
     dao.get_configuration_by_ev_var.return_value = [
-        {KEY: ["model1", "model2", "model3"]},
-        {KEY: ["model3"]}
+        {CONFIG_TYPE: DATA_COMMONS_LIST, KEY: ["model1", "model2", "model3"]}
     ]
     return dao
 
@@ -53,6 +62,9 @@ def mock_configs():
         STS_API_ALL_URL_V2: "https://sts-api.example.com/v1/property",
         STS_API_ONE_URL_V2: "https://sts-api.example.com/v1/property/{property}/version={version}",
         STS_DATA_RESOURCE_CONFIG: "api",
+        TIER_CONFIG: "dev",
+        MODEL_CONTENT_REPO_URL: "https://example.com/models",
+        MODEL_CONTENT_PATH: "cache/content.json",
     }
 
 
@@ -83,18 +95,6 @@ def test_pv_puller_v2_init_no_configuration(mock_get_logger, mock_api_client, mo
     """Test PVPullerV2 initialization with no configuration"""
     mock_mongo_dao = MagicMock()
     mock_mongo_dao.get_configuration_by_ev_var.return_value = None
-    mock_get_logger.return_value = MagicMock()
-    
-    puller = PVPullerV2(mock_configs, mock_mongo_dao, mock_api_client)
-    
-    assert puller.pv_models == []
-
-
-@patch('pv_puller_v2.get_logger')
-def test_pv_puller_v2_init_only_one_config(mock_get_logger, mock_api_client, mock_configs):
-    """Test PVPullerV2 initialization with only one configuration item"""
-    mock_mongo_dao = MagicMock()
-    mock_mongo_dao.get_configuration_by_ev_var.return_value = [{KEY: ["model1", "model2"]}]
     mock_get_logger.return_value = MagicMock()
     
     puller = PVPullerV2(mock_configs, mock_mongo_dao, mock_api_client)
@@ -761,6 +761,28 @@ def test_pull_pv_lists_v2_exception(
     pull_pv_lists_v2(mock_configs, mock_mongo_dao)
     
     # Verify error was logged
+    mock_logger.critical.assert_called()
+
+
+@patch('pv_puller_v2.PVPullerV2')
+@patch('pv_puller_v2.APIInvoker')
+@patch('pv_puller_v2.get_logger')
+def test_pull_pv_lists_v2_puller_init_exception(
+    mock_get_logger,
+    mock_api_invoker_class,
+    mock_puller_class,
+    mock_mongo_dao,
+    mock_configs
+):
+    """Test that a failure while creating the puller (e.g. content.json fetch) is logged and re-raised"""
+    mock_logger = MagicMock()
+    mock_get_logger.return_value = mock_logger
+    mock_puller_class.side_effect = Exception("content.json fetch failed")
+
+    # Should log the failure and re-raise so the process exits non-zero
+    with pytest.raises(Exception, match="content.json fetch failed"):
+        pull_pv_lists_v2(mock_configs, mock_mongo_dao)
+
     mock_logger.critical.assert_called()
 
 

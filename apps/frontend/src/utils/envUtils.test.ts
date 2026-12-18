@@ -1,3 +1,7 @@
+import { DEFAULT_FEATURE_FLAGS } from "@/config/FeatureFlags";
+
+import * as utils from "./envUtils";
+
 describe("parseReleaseVersion cases", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -206,118 +210,6 @@ describe("buildReleaseNotesUrl cases", () => {
   );
 });
 
-describe("getFilteredDataCommons cases", () => {
-  beforeEach(() => {
-    vi.resetModules();
-    vi.resetAllMocks();
-  });
-
-  it("should return an empty array when VITE_HIDDEN_MODELS is not set", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: undefined,
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual([]);
-  });
-
-  it("should return an empty array when VITE_HIDDEN_MODELS is not a string", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: 0 as unknown as string, // NOTE: Officially only be strings
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual([]);
-  });
-
-  it("should return an empty array when VITE_HIDDEN_MODELS is an empty string", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: "",
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual([]);
-  });
-
-  it("should return an empty array when VITE_HIDDEN_MODELS is an CSV of nothing", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: ",,,",
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual([]);
-  });
-
-  it("should return an array of hidden Data Commons when VITE_HIDDEN_MODELS is set", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: "dc1,dc2,dc3",
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual(["dc1", "dc2", "dc3"]);
-  });
-
-  it("should return an array of 1 when VITE_HIDDEN_MODELS is set to a single Data Commons", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: "dc1",
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual(["dc1"]);
-  });
-
-  it("should filter out empty Data Commons from the list", async () => {
-    vi.doMock("../env", async () => {
-      const actual = await vi.importActual<typeof import("../env")>("../env");
-      return {
-        default: {
-          ...actual.default,
-          VITE_HIDDEN_MODELS: "dc1,,dc3",
-        },
-      };
-    });
-
-    const { getFilteredDataCommons } = await import("./envUtils");
-    expect(getFilteredDataCommons()).toEqual(["dc1", "dc3"]);
-  });
-});
-
 describe("getCRDCBaseUrl cases", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -351,5 +243,46 @@ describe("getCRDCBaseUrl cases", () => {
 
     const { getCRDCBaseUrl } = await import("./envUtils");
     expect(getCRDCBaseUrl()).toBe(expectedUrl);
+  });
+});
+
+describe("resolveFeatureFlags cases", () => {
+  it("should use the flags provided", () => {
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true, isChatBotEnabled: false });
+
+    expect(flags).toMatchObject({ isMaintenanceMode: true, isChatBotEnabled: false });
+  });
+
+  it("should turn off a flag omitted from the input", () => {
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true });
+
+    expect(flags).toMatchObject({ isChatBotEnabled: false });
+  });
+
+  it.each<unknown>(["true", 1, null])("should turn off a flag that is %j", (value) => {
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: true, isChatBotEnabled: value });
+
+    expect(flags).toMatchObject({ isChatBotEnabled: false });
+  });
+
+  it.each<unknown>([null, undefined])(
+    "should turn off every flag when the input is %j",
+    (input) => {
+      const flags = utils.resolveFeatureFlags(input);
+
+      expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
+    }
+  );
+
+  it("should ignore flags not registered in the feature flags config", () => {
+    const flags = utils.resolveFeatureFlags({ ...DEFAULT_FEATURE_FLAGS, isRetiredFlag: true });
+
+    expect(flags).toEqual(DEFAULT_FEATURE_FLAGS);
+  });
+
+  it("should return a frozen object", () => {
+    const flags = utils.resolveFeatureFlags({ isMaintenanceMode: false, isChatBotEnabled: false });
+
+    expect(Object.isFrozen(flags)).toBe(true);
   });
 });

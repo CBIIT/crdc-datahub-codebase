@@ -1,11 +1,11 @@
 from aws_cdk import Duration
+from aws_cdk import TimeZone
 from aws_cdk import aws_elasticloadbalancingv2 as elbv2
 from aws_cdk import aws_ecs as ecs
 from aws_cdk import aws_ecr as ecr
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_secretsmanager as secretsmanager
 from datetime import date
-from aws_cdk import Duration
 from aws_cdk import aws_applicationautoscaling as appscaling
 from aws_cdk import aws_cloudwatch as cloudwatch
 from aws_cdk import aws_cloudwatch_actions as cw_actions
@@ -67,7 +67,7 @@ class frontendService:
             "REACT_APP_UPLOADER_CLI_MAC_X64":"https://github.com/CBIIT/crdc-datahub-cli-uploader/releases/download/{}/crdc-datahub-cli-uploader-mac-x64.zip".format(config['main']['upload_cli_version']),
             "REACT_APP_UPLOADER_CLI_MAC_ARM":"https://github.com/CBIIT/crdc-datahub-cli-uploader/releases/download/{}/crdc-datahub-cli-uploader-mac-arm.zip".format(config['main']['upload_cli_version']),
             "REACT_APP_UPLOADER_CLI_VERSION":config['main']['upload_cli_version'],
-            "HIDDEN_MODELS":config['main']['hidden_models'],
+            #"HIDDEN_MODELS":config['main']['hidden_models'],
             "DEV_TIER":config['main']['env'],
             "REACT_APP_GA_TRACKING_ID":config['main']['react_app_ga_tracking_id'],
             "VITE_CHATBOT_API_BASE_URL":f"{self.app_url}/api/chat",
@@ -345,13 +345,15 @@ class frontendService:
     # scale on schedule
     env = config['main']['env']
     if env.lower() != 'prod':
+        tz = TimeZone.of(config['main']['scale_timezone'])
         scalable_target.scale_on_schedule(
             f"{config['main']['resource_prefix']}-{config['main']['tier']}-frontend-start",
             schedule=appscaling.Schedule.cron(
-                minute="7",
-                hour="11",
+                minute=config['main']['scale_start_minute'],
+                hour=config['main']['scale_start_hour'],
                 week_day="MON-FRI"
             ),
+            time_zone=tz,
             min_capacity=1,
             max_capacity=1,
             #schedule_time_zone="America/New_York"
@@ -360,10 +362,11 @@ class frontendService:
         scalable_target.scale_on_schedule(
             f"{config['main']['resource_prefix']}-{config['main']['tier']}-frontend-stop",
             schedule=appscaling.Schedule.cron(
-                minute="0",
-                hour="23",
+                minute=config['main']['scale_stop_minute'],
+                hour=config['main']['scale_stop_hour'],
                 week_day="MON-FRI"
             ),
+            time_zone=tz,
             min_capacity=0,
             max_capacity=0
         #    schedule_time_zone="America/New_York"
