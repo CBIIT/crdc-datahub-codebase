@@ -14,7 +14,7 @@ const useReleaseVersion = (): string => {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetch(buildStaticContentUrl("config/version.json"), {
+    fetch(`${buildStaticContentUrl("config/version.json")}?t=${Date.now()}`, {
       method: "GET",
       cache: "no-cache",
       signal: controller.signal,
