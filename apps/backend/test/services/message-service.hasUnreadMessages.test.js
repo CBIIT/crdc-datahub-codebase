@@ -17,7 +17,7 @@ describe("MessageService", () => {
     jest.resetAllMocks();
   });
 
-  describe("getUnreadMessageSummary", () => {
+  describe("hasUnreadMessages", () => {
     const BASE_CASE = {
       args: [{}, { userInfo: { _id: "user-1", role: "Submitter" } }],
     };
@@ -46,24 +46,24 @@ describe("MessageService", () => {
       // Arrange
       arrangeCollaborators(input);
       // Act
-      const result = await service.getUnreadMessageSummary(...input.args);
+      const result = await service.hasUnreadMessages(...input.args);
       // Assert
       expect(verifySession).toHaveBeenCalledWith(...expected.verifySessionCalledWith);
       expect(service._hasUnreadConversation).toHaveBeenCalledWith(
         ...expected._hasUnreadConversationCalledWith
       );
-      expect(result).toEqual(expected.result);
+      expect(result).toBe(expected.result);
     };
 
     describe("golden path", () => {
       const goldenPathCases = [
         {
-          name: "should return hasUnread true when the user has an unread conversation they can read",
+          name: "should return true when the user has an unread conversation they can read",
           input: { args: BASE_CASE.args, _hasUnreadConversationReturns: true },
           expected: {
             verifySessionCalledWith: [BASE_CASE.args[1]],
             _hasUnreadConversationCalledWith: [BASE_CASE.args[1].userInfo],
-            result: { hasUnread: true },
+            result: true,
           },
         },
       ];
@@ -74,12 +74,12 @@ describe("MessageService", () => {
     describe("core", () => {
       const coreCases = [
         {
-          name: "should return hasUnread false when the user has no readable unread conversation",
+          name: "should return false when the user has no readable unread conversation",
           input: { args: BASE_CASE.args, _hasUnreadConversationReturns: false },
           expected: {
             verifySessionCalledWith: [BASE_CASE.args[1]],
             _hasUnreadConversationCalledWith: [BASE_CASE.args[1].userInfo],
-            result: { hasUnread: false },
+            result: false,
           },
         },
       ];
@@ -108,9 +108,7 @@ describe("MessageService", () => {
         // Arrange
         arrangeCollaborators(input);
         // Act + Assert
-        await expect(service.getUnreadMessageSummary(...input.args)).rejects.toThrow(
-          expected.error
-        );
+        await expect(service.hasUnreadMessages(...input.args)).rejects.toThrow(expected.error);
       });
     });
 
@@ -125,7 +123,7 @@ describe("MessageService", () => {
           expected: {
             verifySessionCalledWith: [BASE_CASE.args[1]],
             _hasUnreadConversationCalledWith: [BASE_CASE.args[1].userInfo],
-            result: { hasUnread: true },
+            result: true,
           },
         },
       ];
