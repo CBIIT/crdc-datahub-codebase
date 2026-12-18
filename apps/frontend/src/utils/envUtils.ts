@@ -58,7 +58,7 @@ export const parseReleaseVersion = (): string => {
 export const buildStaticContentUrl = (path: string): string => {
   const { VITE_DEV_TIER } = env || {};
 
-  if (typeof VITE_DEV_TIER !== "string" || !/^[a-z0-9]+$/.test(VITE_DEV_TIER)) {
+  if (typeof VITE_DEV_TIER !== "string") {
     Logger.error("buildStaticContentUrl: VITE_DEV_TIER is missing or invalid", { VITE_DEV_TIER });
     return `https://raw.githubusercontent.com/CBIIT/crdc-datahub-static-content/refs/heads/prod/${path}`;
   }
