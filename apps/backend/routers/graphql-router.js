@@ -499,7 +499,7 @@ dbConnector
       sendMessage: messageService.sendMessage.bind(messageService),
       getMessages: messageService.getMessages.bind(messageService),
       getMessageByID: messageService.getMessageByID.bind(messageService),
-      getUnreadMessageSummary: messageService.getUnreadMessageSummary.bind(messageService),
+      hasUnreadMessages: messageService.hasUnreadMessages.bind(messageService),
       getUnreadMessages: messageService.getUnreadMessages.bind(messageService),
       markMessagesViewed: messageService.markMessagesViewed.bind(messageService),
     };

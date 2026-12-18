@@ -1134,8 +1134,8 @@ type Query {
     getMessages(conversationType: ConversationType!, conversationID: ID!, first: Int = 100, offset: Int = 0): Messages!
     "Messaging: one message, for users who can send to or view its conversation. A message whose conversation type has messaging switched off is reported the same as a missing message."
     getMessageByID(_id: ID!): Message!
-    "Messaging: whether the caller has unread messages in a conversation they can read; the login indicator. Conversations whose messaging is switched off or that the caller can no longer read do not count."
-    getUnreadMessageSummary: UnreadMessageSummary!
+    "Messaging: true when the caller has an unread message in a conversation they can read; the login indicator. Conversations whose messaging is switched off or that the caller can no longer read do not count. getUnreadMessages lists the unread messages."
+    hasUnreadMessages: Boolean!
     "Messaging: the caller's unread messages across conversations, newest first. first is 0 to 100."
     getUnreadMessages(first: Int = 100, offset: Int = 0): UnreadMessages!
 }
@@ -1181,12 +1181,6 @@ type Messages {
     "SRF Seq# of the conversation's SRF revision; null for Data Submission conversations"
     srfSequenceNumber: Int
     messages: [Message!]!
-}
-
-"Login indicator data: show the icon when hasUnread is true. getUnreadMessages lists the unread messages."
-type UnreadMessageSummary {
-    "True when the caller has an unread message in a conversation they can read"
-    hasUnread: Boolean!
 }
 
 "One page of the caller's unread messages across all conversations."

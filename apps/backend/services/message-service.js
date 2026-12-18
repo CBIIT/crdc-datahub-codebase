@@ -469,16 +469,16 @@ class MessageService {
   }
 
   /**
-   * GraphQL resolver for getUnreadMessageSummary. Whether the caller has an unread message in a
+   * GraphQL resolver for hasUnreadMessages. Whether the caller has an unread message in a
    * conversation they can still read; this is the login indicator. getUnreadMessages says which
    * conversations and messages.
    * @param {object} params GraphQL arguments (none)
    * @param {object} context GraphQL context with userInfo
-   * @returns {Promise<{ hasUnread: boolean }>}
+   * @returns {Promise<boolean>}
    */
-  async getUnreadMessageSummary(params, context) {
+  async hasUnreadMessages(params, context) {
     verifySession(context).verifyInitialized();
-    return { hasUnread: await this._hasUnreadConversation(context.userInfo) };
+    return this._hasUnreadConversation(context.userInfo);
   }
 
   /**
