@@ -366,6 +366,35 @@ jobs:
           path: result-${{ matrix.name }}.json
           retention-days: 2
 
+      - name: Fail this scan if fixable CRITICAL/HIGH vulnerabilities are found
+        if: always()
+        run: |
+          python3 - "result-${{ matrix.name }}.json" "${{ matrix.name }}" << 'PYEOF'
+          import json
+          import sys
+
+          path, service = sys.argv[1], sys.argv[2]
+          try:
+              with open(path) as f:
+                  r = json.load(f)
+          except Exception as error:
+              print(f"::error::No Grype result for {service}: {error}")
+              sys.exit(1)
+
+          if not r.get("report_available", True):
+              print(f"::error::Grype scan report missing for {service}")
+              sys.exit(1)
+
+          fixable = r.get("critical_fixable", 0) + r.get("high_fixable", 0)
+          total = r.get("critical", 0) + r.get("high", 0)
+          if fixable:
+              print(f"::error::{service}: {fixable} CRITICAL/HIGH vulnerabilities have a fix available")
+              sys.exit(1)
+          if total:
+              print(f"::warning::{service}: {total} CRITICAL/HIGH vulnerabilities, none with a fix (accepted)")
+          print(f"{service}: passed")
+          PYEOF
+
   # ──────────────────────────────────────────────
   # Grype report + gate
   #   FAIL    : CRITICAL/HIGH findings that have a fix (or a missing scan report)
