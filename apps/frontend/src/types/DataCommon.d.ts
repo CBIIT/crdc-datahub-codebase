@@ -24,6 +24,12 @@ type DataCommon = {
    */
   isHidden: boolean;
   /**
+   * Submission data types supported by this Data Common.
+   *
+   * @see {@link ManifestAssets["allowed-data-types"]}
+   */
+  allowedDataTypes: SubmissionDataType[];
+  /**
    * The full content manifest entry for the Data Common.
    */
   assets: ManifestAssets;
@@ -56,6 +62,10 @@ type ManifestAssets = {
    * @since 3.7.2
    */
   "display-name"?: string;
+  /**
+   * Data types available when creating a submission for this model.
+   */
+  "allowed-data-types": SubmissionDataType[];
   /**
    * Whether the Data Model is hidden from the UI.
    * If not present, the Data Model is visible.
