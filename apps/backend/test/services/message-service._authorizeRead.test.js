@@ -47,7 +47,12 @@ describe("MessageService", () => {
           },
           expected: {
             _loadConversationTargetCalledWith: [CONVERSATION_TYPE.SRF, "app-1"],
-            _canSendCalledWith: [BASE_CASE.user, CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget],
+            _canSendCalledWith: [
+              BASE_CASE.user,
+              CONVERSATION_TYPE.SRF,
+              BASE_CASE.srfTarget,
+              expect.any(Map),
+            ],
             _hasViewPermissionCalled: false,
             result: { target: BASE_CASE.srfTarget, hasSendPermission: true },
           },
@@ -81,11 +86,17 @@ describe("MessageService", () => {
           },
           expected: {
             _loadConversationTargetCalledWith: [CONVERSATION_TYPE.SRF, "app-1"],
-            _canSendCalledWith: [BASE_CASE.user, CONVERSATION_TYPE.SRF, BASE_CASE.srfTarget],
+            _canSendCalledWith: [
+              BASE_CASE.user,
+              CONVERSATION_TYPE.SRF,
+              BASE_CASE.srfTarget,
+              expect.any(Map),
+            ],
             _hasViewPermissionCalledWith: [
               BASE_CASE.user,
               CONVERSATION_TYPE.SRF,
               BASE_CASE.srfTarget,
+              expect.any(Map),
             ],
             result: { target: BASE_CASE.srfTarget, hasSendPermission: false },
           },
@@ -104,11 +115,13 @@ describe("MessageService", () => {
               BASE_CASE.user,
               CONVERSATION_TYPE.DATA_SUBMISSION,
               BASE_CASE.submission,
+              expect.any(Map),
             ],
             _hasViewPermissionCalledWith: [
               BASE_CASE.user,
               CONVERSATION_TYPE.DATA_SUBMISSION,
               BASE_CASE.submission,
+              expect.any(Map),
             ],
             result: { target: BASE_CASE.submission, hasSendPermission: false },
           },
@@ -192,6 +205,31 @@ describe("MessageService", () => {
         // Assert
         expect(service._canSend.mock.calls[0][0]).toBe(expected.user);
         expect(service._hasViewPermission.mock.calls[0][0]).toBe(expected.user);
+      });
+
+      const memoCases = [
+        {
+          name: "should give the send check and the view check the same scope memo",
+          input: {
+            args: [BASE_CASE.user, CONVERSATION_TYPE.SRF, "app-1"],
+            _loadConversationTargetReturns: BASE_CASE.srfTarget,
+            _canSendReturns: false,
+            _hasViewPermissionReturns: true,
+          },
+          expected: { memoIsMap: true, memoIsShared: true },
+        },
+      ];
+
+      it.each(memoCases)("$name", async ({ input, expected }) => {
+        // Arrange
+        arrangeCollaborators(input);
+        // Act
+        await service._authorizeRead(...input.args);
+        // Assert
+        const sendMemo = service._canSend.mock.calls[0][3];
+        const viewMemo = service._hasViewPermission.mock.calls[0][3];
+        expect(sendMemo instanceof Map).toBe(expected.memoIsMap);
+        expect(sendMemo === viewMemo).toBe(expected.memoIsShared);
       });
     });
   });

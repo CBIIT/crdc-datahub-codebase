@@ -499,6 +499,9 @@ dbConnector
       sendMessage: messageService.sendMessage.bind(messageService),
       getMessages: messageService.getMessages.bind(messageService),
       getMessageByID: messageService.getMessageByID.bind(messageService),
+      hasUnreadMessages: messageService.hasUnreadMessages.bind(messageService),
+      getUnreadMessages: messageService.getUnreadMessages.bind(messageService),
+      markMessagesViewed: messageService.markMessagesViewed.bind(messageService),
     };
     // Sequential on purpose: the first call populates the cache, so the second does not refetch content.json
     dataModelService

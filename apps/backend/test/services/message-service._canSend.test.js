@@ -71,7 +71,7 @@ describe("MessageService", () => {
             _checkSendMessagePermissionsReturns: true,
           },
           expected: {
-            _checkSendMessagePermissionsCalledWith: [BASE_CASE.user, "user-1"],
+            _checkSendMessagePermissionsCalledWith: [BASE_CASE.user, "user-1", undefined],
             _checkSendMessagePermissionsForSubmissionCalled: false,
             result: true,
           },
@@ -90,7 +90,7 @@ describe("MessageService", () => {
             _checkSendMessagePermissionsReturns: false,
           },
           expected: {
-            _checkSendMessagePermissionsCalledWith: [BASE_CASE.user, "user-1"],
+            _checkSendMessagePermissionsCalledWith: [BASE_CASE.user, "user-1", undefined],
             _checkSendMessagePermissionsForSubmissionCalled: false,
             result: false,
           },
@@ -110,6 +110,7 @@ describe("MessageService", () => {
             _checkSendMessagePermissionsForSubmissionCalledWith: [
               BASE_CASE.user,
               BASE_CASE.submission,
+              undefined,
             ],
             _checkSendMessagePermissionsCalled: false,
             result: true,
@@ -125,6 +126,7 @@ describe("MessageService", () => {
             _checkSendMessagePermissionsForSubmissionCalledWith: [
               BASE_CASE.user,
               BASE_CASE.submission,
+              undefined,
             ],
             _checkSendMessagePermissionsCalled: false,
             result: false,
@@ -147,6 +149,7 @@ describe("MessageService", () => {
             _checkSendMessagePermissionsForSubmissionCalledWith: [
               BASE_CASE.user,
               BASE_CASE.submission,
+              undefined,
             ],
             _checkSendMessagePermissionsCalled: false,
             result: false,
@@ -175,6 +178,38 @@ describe("MessageService", () => {
           .mockRejectedValue(new Error(input._checkSendMessagePermissionsRejects));
         // Act + Assert
         await expect(service._canSend(...input.args)).rejects.toThrow(expected.error);
+      });
+    });
+
+    describe("scope memo", () => {
+      const memoCases = [
+        {
+          name: "should pass the memo to the SRF check",
+          input: {
+            args: [BASE_CASE.user, "SRF", BASE_CASE.srfTarget],
+            method: "_checkSendMessagePermissions",
+          },
+          expected: { memoIndex: 2 },
+        },
+        {
+          name: "should pass the memo to the Data Submission check",
+          input: {
+            args: [BASE_CASE.user, "DATA_SUBMISSION", BASE_CASE.submission],
+            method: "_checkSendMessagePermissionsForSubmission",
+          },
+          expected: { memoIndex: 2 },
+        },
+      ];
+
+      it.each(memoCases)("$name", async ({ input, expected }) => {
+        // Arrange
+        jest.spyOn(service, "_checkSendMessagePermissions").mockResolvedValue(true);
+        jest.spyOn(service, "_checkSendMessagePermissionsForSubmission").mockResolvedValue(true);
+        const memo = new Map();
+        // Act
+        await service._canSend(...input.args, memo);
+        // Assert
+        expect(service[input.method].mock.calls[0][expected.memoIndex]).toBe(memo);
       });
     });
   });

@@ -48,13 +48,50 @@ class MessageReadStatusDAO extends MongooseGenericDAO {
   }
 
   /**
-   * True when the user has at least one conversation with unread messages.
+   * Marks a conversation read up to a sequence number for one user. Never creates a row. Two ordered
+   * writes: raise the last read mark, then set `viewed` only when no newer message has arrived.
+   * The first write returns the row as it was before the raise, so concurrent calls each see a
+   * different previous mark and the caller can count newly read messages without double counting.
    * @param {string} userID User ID
-   * @returns {Promise<boolean>}
+   * @param {string} conversationType CONVERSATION_TYPE value
+   * @param {string} conversationID SRF or Data Submission conversation ID
+   * @param {number} sequenceNumber Last message the user has seen
+   * @param {Date} readAt Time of reading
+   * @returns {Promise<{ found: boolean, previousLastReadSequenceNumber: number }>} found is false when
+   *   the user has no row; the previous mark is 0 when there was none
+   * @throws {Error} When a write fails
    */
-  async hasUnread(userID) {
-    const unread = await this.findFirst({ userID, viewed: false }, { projection: { _id: 1 } });
-    return Boolean(unread);
+  async markRead(userID, conversationType, conversationID, sequenceNumber, readAt) {
+    const rowFilter = { userID, conversationType, conversationID };
+    try {
+      const before = await this.model.findOneAndUpdate(
+        rowFilter,
+        { $max: { lastReadSequenceNumber: sequenceNumber, lastReadAt: readAt } },
+        { new: false, lean: true, projection: { lastReadSequenceNumber: 1 } }
+      );
+      if (!before) {
+        return { found: false, previousLastReadSequenceNumber: 0 };
+      }
+      await this.model.updateOne(
+        { ...rowFilter, viewed: false, latestSequenceNumber: { $lte: sequenceNumber } },
+        { $set: { viewed: true } }
+      );
+      const previous = before.lastReadSequenceNumber;
+      return {
+        found: true,
+        previousLastReadSequenceNumber:
+          typeof previous === "number" && !Number.isNaN(previous) ? previous : 0,
+      };
+    } catch (error) {
+      console.error(`MessageReadStatusDAO.markRead failed for ${this._modelName}:`, {
+        error: error.message,
+        code: error.code,
+        conversationType,
+        conversationID,
+        stack: error.stack,
+      });
+      throw new Error(`Failed to update ${this._modelName}`);
+    }
   }
 
   /**
