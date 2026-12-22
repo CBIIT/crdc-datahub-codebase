@@ -348,3 +348,13 @@ export type {
 // Feature Flags
 export { GET_FEATURE_FLAGS } from "./getFeatureFlags";
 export type { Response as GetFeatureFlagsResp } from "./getFeatureFlags";
+
+// Messaging
+export { GET_MESSAGES } from "./getMessages";
+export type { GetMessagesInput, GetMessagesResp } from "./getMessages";
+
+export { SEND_MESSAGE } from "./sendMessage";
+export type { SendMessageInput, SendMessageResp } from "./sendMessage";
+
+export { MARK_MESSAGES_VIEWED } from "./markMessagesViewed";
+export type { MarkMessagesViewedInput, MarkMessagesViewedResp } from "./markMessagesViewed";
