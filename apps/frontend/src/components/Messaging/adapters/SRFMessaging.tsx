@@ -1,6 +1,7 @@
-import { FC } from "react";
+import { FC, Suspense, lazy, useMemo } from "react";
 
 import { useAuthContext } from "@/components/Contexts/AuthContext";
+import { useFeatureFlag } from "@/components/Contexts/FeatureFlagsContext";
 import { useFormContext } from "@/components/Contexts/FormContext";
 import {
   canSendSRFMessages,
@@ -8,22 +9,36 @@ import {
   isSRFConversationClosed,
 } from "@/utils/messagingUtils";
 
-import Messaging from "..";
+import type { MessagingSubject } from "../context/MessagingContext";
 
+const Messaging = lazy(() => import(".."));
+
+/**
+ * Adds messaging to a submission request for the users who can view its conversation.
+ */
 export const SRFMessaging: FC = () => {
+  const isMessagingEnabled = useFeatureFlag("isSRFMessagingEnabled_3896");
   const { user } = useAuthContext();
   const { data } = useFormContext();
+  const applicationID = data?._id;
+  const applicantID = data?.applicant?.applicantID;
 
-  const isNewSRF = !data?._id || data._id === "new";
-  if (isNewSRF || !canViewSRFMessages(user, data)) {
+  const subject = useMemo<MessagingSubject>(
+    () => ({ type: "SRF", id: applicationID, submitterIDs: applicantID ? [applicantID] : [] }),
+    [applicationID, applicantID]
+  );
+
+  if (!isMessagingEnabled || !canViewSRFMessages(user, data)) {
     return null;
   }
 
   return (
-    <Messaging
-      subject={{ type: "SubmissionRequest", id: data._id }}
-      canSend={canSendSRFMessages(user, data)}
-      isReadOnly={isSRFConversationClosed(data)}
-    />
+    <Suspense fallback={null}>
+      <Messaging
+        subject={subject}
+        canSend={canSendSRFMessages(user, data)}
+        isReadOnly={isSRFConversationClosed(data)}
+      />
+    </Suspense>
   );
 };

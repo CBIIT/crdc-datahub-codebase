@@ -1,6 +1,14 @@
-import { ApolloClient, InMemoryCache, ApolloLink, HttpLink, DefaultOptions } from "@apollo/client";
+import {
+  ApolloClient,
+  InMemoryCache,
+  ApolloLink,
+  HttpLink,
+  DefaultOptions,
+  TypePolicies,
+} from "@apollo/client";
 
 import env from "./env";
+import { getMessagesFieldPolicy } from "./graphql/getMessages";
 
 const defaultOptions: DefaultOptions = {
   query: {
@@ -19,30 +27,35 @@ const mockService = new HttpLink({
   },
 });
 
-const cache = new InMemoryCache({
-  typePolicies: {
-    Submission: {
-      keyFields: ["_id"],
-      fields: {
-        collaborators: {
-          merge: false,
-        },
-      },
-    },
-    Collaborator: {
-      keyFields: ["collaboratorID"],
-    },
-    PBACDefaults: {
-      keyFields: ["role"],
-    },
-    Permission: {
-      keyFields: false,
-    },
-    Notification: {
-      keyFields: false,
+export const typePolicies: TypePolicies = {
+  Query: {
+    fields: {
+      getMessages: getMessagesFieldPolicy,
     },
   },
-});
+  Submission: {
+    keyFields: ["_id"],
+    fields: {
+      collaborators: {
+        merge: false,
+      },
+    },
+  },
+  Collaborator: {
+    keyFields: ["collaboratorID"],
+  },
+  PBACDefaults: {
+    keyFields: ["role"],
+  },
+  Permission: {
+    keyFields: false,
+  },
+  Notification: {
+    keyFields: false,
+  },
+};
+
+const cache = new InMemoryCache({ typePolicies });
 
 const client = new ApolloClient({
   cache,
