@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 
 import { SubmissionProvider } from "@/components/Contexts/SubmissionContext";
 import LazyLoader from "@/components/LazyLoader";
+import { DSMessaging } from "@/components/Messaging/adapters/DSMessaging";
 
 import ListView from "./DataSubmissionsListView";
 
@@ -28,6 +29,7 @@ const DataSubmissionController = () => {
     return (
       <MemorizedProvider _id={submissionId}>
         <DataSubmission submissionId={submissionId} tab={tab} />
+        <DSMessaging />
       </MemorizedProvider>
     );
   }
