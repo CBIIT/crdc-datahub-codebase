@@ -205,6 +205,31 @@ describe("MessageService", () => {
           },
         },
         {
+          name: "should mark every message read when the sequence number is null",
+          input: {
+            args: [
+              {
+                conversationType: BASE_CASE.params.conversationType,
+                conversationID: BASE_CASE.params.conversationID,
+                latestSeenSequenceNumber: null,
+              },
+              BASE_CASE.context,
+            ],
+            findByUserAndConversationReturns: BASE_CASE.readStatus,
+            getLatestSequenceNumberReturns: 5,
+            _resolveSeenSequenceNumberReturns: 5,
+            markReadReturns: { found: true, previousLastReadSequenceNumber: 1 },
+            getCurrentTimeReturns: BASE_CASE.now,
+            countUnreadInRangeReturns: 4,
+          },
+          expected: {
+            _resolveSeenSequenceNumberCalledWith: [null, 5],
+            markReadCalledWith: ["user-1", "SRF", "app-1", 5, BASE_CASE.now],
+            countUnreadInRangeCalledWith: ["SRF", "app-1", "user-1", 1, 5],
+            result: 4,
+          },
+        },
+        {
           name: "should mark the number the resolver returns, not the requested one",
           input: {
             args: [

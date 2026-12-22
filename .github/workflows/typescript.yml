@@ -4,9 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - "*.*.*"
-      - main
-      - master
+      - "dev"
+      - "master"
   pull_request:
     branches:
       - "*"
