@@ -24,11 +24,19 @@ export type LauncherItem = {
    */
   order?: number;
   /**
+   * Whether to display dot badge for some notification.
+   */
+  hasBadge?: boolean;
+  /**
    * Whether the item's feature is currently open.
    */
   isActive?: boolean;
   /**
-   * Indicates when the item is clicked.
+   * Whether the item's feature currently fills the screen. The launcher is hidden.
+   */
+  isFullscreen?: boolean;
+  /**
+   * Indicates when the item is clicked. Clicking when feature is open will minimize itself.
    */
   onClick: () => void;
 };
@@ -83,14 +91,14 @@ export const useLauncherItem = (item: LauncherItem): void => {
   }
 
   const { registerItem, unregisterItem } = context;
-  const { id, label, icon, gradient, order, isActive, onClick } = item;
+  const { id, label, icon, gradient, order, hasBadge, isActive, isFullscreen, onClick } = item;
 
   /**
    * Registers the item, or updates it in place when any of its values change.
    */
   useEffect(() => {
-    registerItem({ id, label, icon, gradient, order, isActive, onClick });
-  }, [registerItem, id, label, icon, gradient, order, isActive, onClick]);
+    registerItem({ id, label, icon, gradient, order, hasBadge, isActive, isFullscreen, onClick });
+  }, [registerItem, id, label, icon, gradient, order, hasBadge, isActive, isFullscreen, onClick]);
 
   /**
    * Removes the item on unmount.

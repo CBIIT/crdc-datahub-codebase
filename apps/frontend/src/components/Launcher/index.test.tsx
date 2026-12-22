@@ -47,6 +47,10 @@ const TestParent: FC<TestParentProps> = ({ items = [] }) => (
   </LauncherProvider>
 );
 
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
 describe("Accessibility", () => {
   it("should have no accessibility violations", async () => {
     const { container, getByRole } = render(<TestParent items={[chatItem, messagesItem]} />);
@@ -57,10 +61,6 @@ describe("Accessibility", () => {
 });
 
 describe("Basic Functionality", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("should not render the launcher when no items are visible", () => {
     const { queryByRole } = render(<TestParent />);
 
@@ -83,18 +83,42 @@ describe("Basic Functionality", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
   });
 
-  it("should hide the launcher while a feature is open", () => {
+  it("should stay visible and mark the item as pressed while its feature is open", () => {
+    const { getByRole, rerender } = render(<TestParent items={[chatItem, messagesItem]} />);
+
+    expect(getByRole("button", { name: "Chat with us" })).toHaveAttribute("aria-pressed", "false");
+
+    rerender(<TestParent items={[{ ...chatItem, isActive: true }, messagesItem]} />);
+
+    expect(getByRole("button", { name: "Chat with us" })).toHaveAttribute("aria-pressed", "true");
+    expect(getByRole("button", { name: "Messages" })).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
+describe("Implementation Requirements", () => {
+  it("should show a dot on an item that has something waiting for the user", () => {
+    const { getByRole } = render(
+      <TestParent items={[chatItem, { ...messagesItem, hasBadge: true }]} />
+    );
+
+    expect(getByRole("button", { name: "Messages (new)" })).toBeInTheDocument();
+    expect(getByRole("button", { name: "Chat with us" })).toBeInTheDocument();
+  });
+
+  it("should hide the launcher while a feature fills the screen", () => {
     const { getByRole, queryByRole, rerender } = render(
-      <TestParent items={[chatItem, messagesItem]} />
+      <TestParent items={[{ ...chatItem, isActive: true }, messagesItem]} />
     );
 
     expect(getByRole("complementary", { name: "Feature launcher" })).toBeInTheDocument();
 
-    rerender(<TestParent items={[{ ...chatItem, isActive: true }, messagesItem]} />);
+    rerender(
+      <TestParent items={[{ ...chatItem, isActive: true, isFullscreen: true }, messagesItem]} />
+    );
 
     expect(queryByRole("complementary", { name: "Feature launcher" })).not.toBeInTheDocument();
 
-    rerender(<TestParent items={[{ ...chatItem, isActive: false }, messagesItem]} />);
+    rerender(<TestParent items={[{ ...chatItem, isActive: true }, messagesItem]} />);
 
     expect(getByRole("complementary", { name: "Feature launcher" })).toBeInTheDocument();
   });
