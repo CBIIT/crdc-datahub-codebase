@@ -165,7 +165,7 @@ type SubmissionAction =
 
 type SubmissionIntention = "New/Update" | "Delete";
 
-type SubmissionDataType = "Metadata Only" | "Metadata and Data Files";
+type SubmissionDataType = import("@/schemas/Submissions").SubmissionDataType;
 
 type FileURL = {
   fileName: string;

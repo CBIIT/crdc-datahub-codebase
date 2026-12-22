@@ -896,6 +896,66 @@ describe("Basic Functionality", () => {
     });
   });
 
+  it("ignores unknown data types from the model manifest", async () => {
+    const model = dataCommonFactory.build({
+      name: "TEST",
+      displayName: "Unknown Types",
+      allowedDataTypes: ["Unsupported", "Metadata Only"] as SubmissionDataType[],
+    });
+    const { getByRole, findByTestId } = render(
+      <TestParent
+        authCtxState={authCtxStateFactory.build({
+          user: userFactory.build({ role: "Submitter", permissions: basePermissions }),
+        })}
+        dataModelsCtxState={dataModelsCtxStateFactory.build({ models: [model] })}
+      >
+        <CreateDataSubmissionDialog onCreate={handleCreate} />
+      </TestParent>
+    );
+
+    userEvent.click(getByRole("button", { name: "Create a Data Submission" }));
+    const commons = within(await findByTestId("create-data-submission-dialog-data-commons-input"));
+    userEvent.click(commons.getByRole("button"));
+    userEvent.click(await commons.findByText("Unknown Types"));
+    await waitFor(() =>
+      expect(commons.queryByRole("listbox", { hidden: true })).not.toBeInTheDocument()
+    );
+
+    const types = within(await findByTestId("create-data-submission-dialog-data-type-input"));
+    expect(types.getAllByRole("radio").map((radio: HTMLInputElement) => radio.value)).toEqual([
+      "Metadata Only",
+    ]);
+  });
+
+  it("updates available data types when the selected model is refreshed", async () => {
+    const dialog = (models: DataCommon[]) => (
+      <TestParent
+        authCtxState={authCtxStateFactory.build({
+          user: userFactory.build({ role: "Submitter", permissions: basePermissions }),
+        })}
+        dataModelsCtxState={dataModelsCtxStateFactory.build({ models })}
+      >
+        <CreateDataSubmissionDialog onCreate={handleCreate} />
+      </TestParent>
+    );
+    const { getByRole, findByTestId, rerender } = render(dialog(mockDataModels));
+    userEvent.click(getByRole("button", { name: "Create a Data Submission" }));
+    const commons = within(await findByTestId("create-data-submission-dialog-data-commons-input"));
+    userEvent.click(commons.getByRole("button"));
+    userEvent.click(await commons.findByText("GC"));
+    await waitFor(() =>
+      expect(commons.queryByRole("listbox", { hidden: true })).not.toBeInTheDocument()
+    );
+    const types = within(await findByTestId("create-data-submission-dialog-data-type-input"));
+    userEvent.click(types.getByText("Metadata and Data Files"));
+    expect(types.getByDisplayValue("Metadata and Data Files")).toBeChecked();
+
+    rerender(dialog([{ ...mockDataModels[0], allowedDataTypes: ["Metadata Only"] }]));
+    expect(types.queryByText("Metadata and Data Files")).not.toBeInTheDocument();
+    rerender(dialog(mockDataModels));
+    expect(types.getByDisplayValue("Metadata and Data Files")).not.toBeChecked();
+  });
+
   it("clears dataType when switching intention to 'Delete' if 'Metadata and Data Files' was selected", async () => {
     const { getByRole, getByTestId } = render(
       <TestParent
@@ -1823,5 +1883,47 @@ describe("Implementation Requirements", () => {
     expect(options.map((o) => o.textContent)).toEqual(["GC", "ICDC"]);
     expect(options.map((o) => o.getAttribute("data-value"))).toEqual(["CDS", "ICDC"]);
     expect(within(dataCommonsInput).queryByText("Hidden CCDI")).not.toBeInTheDocument();
+  });
+
+  it("hides unsupported data types and clears only incompatible selections when switching models", async () => {
+    const restrictedModel = dataCommonFactory.build({
+      name: "TEST",
+      displayName: "Restricted",
+      allowedDataTypes: ["Metadata Only"],
+    });
+    const { getByRole, findByTestId } = render(
+      <TestParent
+        authCtxState={authCtxStateFactory.build({
+          user: userFactory.build({ role: "Submitter", permissions: basePermissions }),
+        })}
+        dataModelsCtxState={dataModelsCtxStateFactory.build({
+          models: [...mockDataModels, restrictedModel],
+        })}
+      >
+        <CreateDataSubmissionDialog onCreate={vi.fn()} />
+      </TestParent>
+    );
+
+    userEvent.click(getByRole("button", { name: "Create a Data Submission" }));
+    const types = within(await findByTestId("create-data-submission-dialog-data-type-input"));
+    const commons = within(await findByTestId("create-data-submission-dialog-data-commons-input"));
+    const selectModel = async (name: string) => {
+      userEvent.click(commons.getByRole("button"));
+      userEvent.click(await commons.findByText(name));
+      await waitFor(() =>
+        expect(commons.queryByRole("listbox", { hidden: true })).not.toBeInTheDocument()
+      );
+    };
+
+    userEvent.click(types.getByText("Metadata and Data Files"));
+    await selectModel("Restricted");
+    expect(types.queryByText("Metadata and Data Files")).not.toBeInTheDocument();
+    expect(types.getByDisplayValue("Metadata Only")).not.toBeChecked();
+
+    await selectModel("GC");
+    expect(types.getByDisplayValue("Metadata and Data Files")).not.toBeChecked();
+    userEvent.click(types.getByText("Metadata Only"));
+    await selectModel("Restricted");
+    expect(types.getByDisplayValue("Metadata Only")).toBeChecked();
   });
 });

@@ -30,9 +30,36 @@ describe("buildDataModels cases", () => {
     const assets = manifestAssetsFactory.build({ "display-name": "  GC  ", isHidden: true });
 
     expect(utils.buildDataModels({ CDS: assets })).toEqual([
-      { name: "CDS", displayName: "GC", isHidden: true, assets },
+      {
+        name: "CDS",
+        displayName: "GC",
+        isHidden: true,
+        allowedDataTypes: assets["allowed-data-types"],
+        assets,
+      },
     ]);
   });
+
+  it("preserves each model's allowed submission data types without filtering entries", () => {
+    const models = utils.buildDataModels({
+      FIRST: { "allowed-data-types": ["Metadata Only"] },
+      SECOND: { "allowed-data-types": ["Metadata and Data Files", "Unsupported"] },
+    });
+
+    expect(models.map((model) => model.allowedDataTypes)).toEqual([
+      ["Metadata Only"],
+      ["Metadata and Data Files", "Unsupported"],
+    ]);
+  });
+
+  it.each([undefined, null, "Metadata Only", 1, { 0: "Metadata Only" }])(
+    "should fall back to no allowed submission data types for a non-array value (%s)",
+    (allowedDataTypes) => {
+      const models = utils.buildDataModels({ TEST: { "allowed-data-types": allowedDataTypes } });
+
+      expect(models).toEqual([expect.objectContaining({ name: "TEST", allowedDataTypes: [] })]);
+    }
+  );
 
   it("should return no models for an empty manifest", () => {
     expect(utils.buildDataModels({})).toEqual([]);
@@ -85,7 +112,13 @@ describe("buildDataModels cases", () => {
 
   it("should log and skip invalid entries without discarding valid models", () => {
     const logError = vi.spyOn(Logger, "error");
-    const manifest = { VALID: {}, NULL: null, ARRAY: [], STRING: "invalid", "": {} };
+    const manifest = {
+      VALID: manifestAssetsFactory.build(),
+      NULL: null,
+      ARRAY: [],
+      STRING: "invalid",
+      "": {},
+    };
 
     expect(utils.buildDataModels(manifest).map(({ name }) => name)).toEqual(["VALID"]);
     expect(logError.mock.calls).toEqual(

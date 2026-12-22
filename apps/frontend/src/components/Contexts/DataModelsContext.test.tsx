@@ -68,7 +68,13 @@ describe("useDataModels", () => {
     });
 
     await waitFor(() => expect(result.current.status).toBe("LOADED"));
-    const model = { name: "CDS", displayName: "GC", isHidden: false, assets };
+    const model = {
+      name: "CDS",
+      displayName: "GC",
+      isHidden: false,
+      allowedDataTypes: assets["allowed-data-types"],
+      assets,
+    };
     expect(result.current.isRefreshing).toBe(false);
     expect(result.current.models).toEqual([model]);
     expect(result.current.visibleModels).toEqual([model]);
@@ -106,7 +112,10 @@ describe("useDataModels", () => {
     const now = 1_800_000_000_000;
     vi.spyOn(Date, "now").mockReturnValue(now);
     const cachedAssets = manifestAssetsFactory.build({ "display-name": "Cached" });
-    const freshAssets = manifestAssetsFactory.build({ "display-name": "Fresh" });
+    const freshAssets = manifestAssetsFactory.build({
+      "display-name": "Fresh",
+      "allowed-data-types": ["Metadata Only"],
+    });
     const freshManifest = { FRESH: freshAssets };
     writeCache({ CACHED: cachedAssets }, now - 1);
     let resolveFetch: (value: Response) => void;
@@ -118,13 +127,18 @@ describe("useDataModels", () => {
 
     const { result } = renderDataModels();
 
+    const cachedModel = {
+      name: "CACHED",
+      displayName: "Cached",
+      isHidden: false,
+      allowedDataTypes: cachedAssets["allowed-data-types"],
+      assets: cachedAssets,
+    };
     expect(result.current).toEqual({
       status: "LOADED",
       isRefreshing: true,
-      models: [{ name: "CACHED", displayName: "Cached", isHidden: false, assets: cachedAssets }],
-      visibleModels: [
-        { name: "CACHED", displayName: "Cached", isHidden: false, assets: cachedAssets },
-      ],
+      models: [cachedModel],
+      visibleModels: [cachedModel],
     });
     expect(mockFetch).toHaveBeenCalledOnce();
 
@@ -134,7 +148,13 @@ describe("useDataModels", () => {
 
     expect(result.current.isRefreshing).toBe(false);
     expect(result.current.models).toEqual([
-      { name: "FRESH", displayName: "Fresh", isHidden: false, assets: freshAssets },
+      {
+        name: "FRESH",
+        displayName: "Fresh",
+        isHidden: false,
+        allowedDataTypes: ["Metadata Only"],
+        assets: freshAssets,
+      },
     ]);
     expect(JSON.parse(localStorage.getItem(MANIFEST_CACHE_KEY))).toEqual({
       fetchedAt: now,

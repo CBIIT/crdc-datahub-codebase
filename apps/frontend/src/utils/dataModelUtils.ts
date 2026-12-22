@@ -27,6 +27,9 @@ export const buildDataModels = (manifest: Record<string, unknown>): DataCommon[]
         displayName:
           typeof displayName === "string" && displayName.trim() ? displayName.trim() : name,
         isHidden: value.isHidden === true,
+        allowedDataTypes: Array.isArray(assets["allowed-data-types"])
+          ? assets["allowed-data-types"]
+          : [],
         assets,
       },
     ];

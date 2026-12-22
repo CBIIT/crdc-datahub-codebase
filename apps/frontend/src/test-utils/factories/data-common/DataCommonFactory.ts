@@ -1,6 +1,6 @@
 import { Factory } from "../Factory";
 
-import { manifestAssetsFactory } from "./ManifestAssetsFactory";
+import { baseManifestAssets, manifestAssetsFactory } from "./ManifestAssetsFactory";
 
 /**
  * Base Data Common object
@@ -9,6 +9,7 @@ export const baseDataCommon: DataCommon = {
   name: "",
   displayName: "",
   isHidden: false,
+  allowedDataTypes: baseManifestAssets["allowed-data-types"],
   assets: manifestAssetsFactory.build(),
 };
 

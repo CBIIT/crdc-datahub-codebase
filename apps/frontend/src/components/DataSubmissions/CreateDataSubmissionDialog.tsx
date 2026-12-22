@@ -221,7 +221,7 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
     control,
     watch,
     formState: { isSubmitting, errors },
-    setValue,
+    resetField,
     reset,
   } = useForm<CreateSubmissionInput>({
     defaultValues: {
@@ -238,7 +238,14 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
   const [isDbGapRequired, setIsDbGapRequired] = useState<boolean>(false);
   const [dbGaPID, setDbGaPID] = useState<string>("");
   const [selectMinWidth, setSelectMinWidth] = useState<number | null>(null);
-  const [intention, studyID, dataType] = watch(["intention", "studyID", "dataType"]);
+  const [intention, studyID, dataType, dataCommons] = watch([
+    "intention",
+    "studyID",
+    "dataType",
+    "dataCommons",
+  ]);
+  const allowedDataTypes = visibleModels.find((model) => model.name === dataCommons)
+    ?.allowedDataTypes;
 
   const shouldFetchAllStudies = useMemo<boolean>(
     () =>
@@ -346,7 +353,11 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
       tooltipContent:
         "Select this option to create a metadata-only submission. In this case, uploading data files is not permitted.",
     },
-  ];
+  ].filter(({ value }) => !dataCommons || allowedDataTypes?.some((type) => type === value));
+
+  const isDataTypeAllowed = (type: SubmissionDataType) =>
+    submissionDataTypeOptions.some(({ value, disabled }) => value === type && !disabled);
+  const hasInvalidDataType = !!dataType && !isDataTypeAllowed(dataType);
 
   const handleOpenDialog = () => {
     reset();
@@ -381,10 +392,10 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
     !value?.trim() ? "This field is required" : null;
 
   useEffect(() => {
-    if (intention === "Delete" && dataType === "Metadata and Data Files") {
-      setValue("dataType", "" as never);
+    if (hasInvalidDataType) {
+      resetField("dataType");
     }
-  }, [intention, dataType]);
+  }, [hasInvalidDataType, resetField]);
 
   useEffect(() => {
     const studyID = watch("studyID");
@@ -463,7 +474,10 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
               <Controller
                 name="dataType"
                 control={control}
-                rules={{ required: "This field is required" }}
+                rules={{
+                  required: "This field is required",
+                  validate: (value) => isDataTypeAllowed(value) || "Select an available data type",
+                }}
                 render={({ field }) => (
                   <StyledRadioInput
                     {...field}
