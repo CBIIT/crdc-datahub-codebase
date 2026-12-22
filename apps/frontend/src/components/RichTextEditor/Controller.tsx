@@ -1,7 +1,8 @@
 import { Box, styled } from "@mui/material";
 import type { MouseEvent, ReactElement } from "react";
-import { forwardRef, useImperativeHandle } from "react";
-import { Editable, Slate } from "slate-react";
+import { forwardRef, useCallback, useImperativeHandle } from "react";
+import { Editor, Transforms } from "slate";
+import { Editable, ReactEditor, Slate } from "slate-react";
 
 import { useLinkPopup } from "./hooks/useLinkPopup";
 import { useRichTextEditor } from "./hooks/useRichTextEditor";
@@ -66,6 +67,10 @@ const StyledEditable = styled(Editable)({
 
 export type RichTextEditorHandle = {
   reset: () => void;
+  /**
+   * Moves focus to the editor, with the cursor at the end of its content.
+   */
+  focus: () => void;
 };
 
 export type Props = {
@@ -74,6 +79,7 @@ export type Props = {
   onTextLengthChange?: (length: number) => void;
   placeholder?: string;
   disabled?: boolean;
+  className?: string;
   "aria-label"?: string;
   "data-testid"?: string;
 };
@@ -86,6 +92,7 @@ const Controller = forwardRef<RichTextEditorHandle, Props>(
       onTextLengthChange,
       placeholder,
       disabled = false,
+      className,
       "aria-label": ariaLabel,
       "data-testid": dataTestId,
     },
@@ -95,7 +102,12 @@ const Controller = forwardRef<RichTextEditorHandle, Props>(
       useRichTextEditor({ value, onChange, onTextLengthChange });
     const linkPopup = useLinkPopup(editor);
 
-    useImperativeHandle(ref, () => ({ reset }), [reset]);
+    const focus = useCallback((): void => {
+      ReactEditor.focus(editor);
+      Transforms.select(editor, Editor.end(editor, []));
+    }, [editor]);
+
+    useImperativeHandle(ref, () => ({ reset, focus }), [reset, focus]);
 
     const handleEditorClick = (event: MouseEvent<HTMLDivElement>): void => {
       if (disabled) {
@@ -113,7 +125,7 @@ const Controller = forwardRef<RichTextEditorHandle, Props>(
     };
 
     return (
-      <StyledEditorWrapper data-testid={dataTestId}>
+      <StyledEditorWrapper className={className} data-testid={dataTestId}>
         <Slate editor={editor} initialValue={initialValue} onChange={handleChange}>
           {!disabled ? <Toolbar onInsertLink={linkPopup.openFromToolbar} /> : null}
 
