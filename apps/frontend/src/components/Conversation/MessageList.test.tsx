@@ -1,7 +1,8 @@
+import userEvent from "@testing-library/user-event";
 import { axe } from "vitest-axe";
 
 import * as FloatingWindowModule from "@/components/FloatingWindow";
-import { render } from "@/test-utils";
+import { fireEvent, render } from "@/test-utils";
 
 import MessageList from "./MessageList";
 
@@ -92,11 +93,11 @@ describe("Basic Functionality", () => {
     expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
   });
 
-  it("should scroll the grandparent element in fullscreen", () => {
+  it("should scroll the conversation panel in fullscreen", () => {
     mockUseFloatingWindowContext.mockReturnValue({ ...defaultContext, isFullscreen: true });
 
     const { getByTestId } = render(
-      <div data-testid="scroll-root">
+      <div data-testid="scroll-root" data-conversation-scroll-container="">
         <div>
           <MessageList scrollDependencies={[]} />
         </div>
@@ -107,5 +108,69 @@ describe("Basic Functionality", () => {
     expect(vi.mocked(Element.prototype.scrollTo).mock.contexts).toContain(
       getByTestId("scroll-root")
     );
+  });
+
+  it("shows a jump button away from the latest message and hides it when the bottom is reached", () => {
+    const { getByText, getByRole, queryByRole } = render(
+      <MessageList scrollDependencies={[]} showJumpToLatest>
+        <p>Latest message</p>
+      </MessageList>
+    );
+    const list = getByText("Latest message").parentElement.parentElement;
+    Object.defineProperties(list, {
+      scrollHeight: { value: 500 },
+      clientHeight: { value: 200 },
+    });
+    const name = "Jump to latest message";
+
+    list.scrollTop = 299.5;
+    fireEvent.scroll(list);
+    expect(queryByRole("button", { name })).not.toBeInTheDocument();
+
+    list.scrollTop = 50;
+    fireEvent.scroll(list);
+    userEvent.click(getByRole("button", { name }));
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 500, behavior: "smooth" });
+
+    list.scrollTop = 300;
+    fireEvent.scroll(list);
+    expect(queryByRole("button", { name })).not.toBeInTheDocument();
+  });
+
+  it("jumps to the end of the panel in fullscreen so the reply form is in view", () => {
+    mockUseFloatingWindowContext.mockReturnValue({ ...defaultContext, isFullscreen: true });
+
+    const { getByTestId, getByRole, getByText, queryByRole } = render(
+      <div data-testid="scroll-root" data-conversation-scroll-container="">
+        <div>
+          <div>
+            <MessageList scrollDependencies={[]} showJumpToLatest>
+              <p>Latest message</p>
+            </MessageList>
+          </div>
+        </div>
+        <div>Composer</div>
+      </div>
+    );
+    const panel = getByTestId("scroll-root");
+    const content = getByText("Latest message").parentElement;
+    Object.defineProperties(panel, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 200 },
+    });
+    vi.spyOn(content, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 400, 500 - panel.scrollTop)
+    );
+    panel.scrollTop = 100;
+    fireEvent.scroll(panel);
+
+    const name = "Jump to latest message";
+    userEvent.click(getByRole("button", { name }));
+    expect(Element.prototype.scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: "smooth" });
+    expect(vi.mocked(Element.prototype.scrollTo).mock.contexts.at(-1)).toBe(panel);
+
+    panel.scrollTop = 700;
+    fireEvent.scroll(panel);
+    expect(queryByRole("button", { name })).not.toBeInTheDocument();
   });
 });

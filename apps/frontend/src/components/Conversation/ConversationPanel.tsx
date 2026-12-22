@@ -43,17 +43,24 @@ const StyledContainer = styled(Container, {
 }));
 
 export type Props = {
+  className?: string;
   children: React.ReactNode;
 };
 
 /**
  * The panel for a conversation with fullscreen support.
  */
-const ConversationPanel = ({ children }: Props): JSX.Element => {
+const ConversationPanel = ({ className, children }: Props): JSX.Element => {
   const { isExpanded, isFullscreen } = useFloatingWindowContext();
 
   return (
-    <StyledStack direction="column" isExpanded={isExpanded} isFullscreen={isFullscreen}>
+    <StyledStack
+      className={className}
+      direction="column"
+      isExpanded={isExpanded}
+      isFullscreen={isFullscreen}
+      data-conversation-scroll-container={isFullscreen ? "" : undefined}
+    >
       {isFullscreen ? (
         <StyledContainer maxWidth="md" isFullscreen={isFullscreen}>
           {children}
