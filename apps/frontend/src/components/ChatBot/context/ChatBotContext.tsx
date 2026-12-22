@@ -1,9 +1,6 @@
 import React, { createContext, useContext, useMemo } from "react";
 
-import chatConfig from "../config/chatConfig";
-
 type ChatBotContextValue = {
-  label: string;
   knowledgeBaseUrl: string;
 };
 
@@ -20,22 +17,19 @@ export const useChatBotContext = (): ChatBotContextValue => {
 };
 
 export type ChatBotProviderProps = {
-  label?: string;
   knowledgeBaseUrl?: string;
   children: React.ReactNode;
 };
 
 export const ChatBotProvider: React.FC<ChatBotProviderProps> = ({
-  label = chatConfig.floatingButton.label,
   knowledgeBaseUrl = "",
   children,
 }) => {
   const value = useMemo<ChatBotContextValue>(
     () => ({
-      label,
       knowledgeBaseUrl,
     }),
-    [label, knowledgeBaseUrl]
+    [knowledgeBaseUrl]
   );
 
   return <ChatBotContext.Provider value={value}>{children}</ChatBotContext.Provider>;

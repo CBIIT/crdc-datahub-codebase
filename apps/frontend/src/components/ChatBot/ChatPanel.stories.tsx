@@ -72,7 +72,7 @@ const meta: Meta<StoryArgs> = {
         : React.Fragment;
 
       return (
-        <ChatBotProvider label="Ask a question" knowledgeBaseUrl={endpointUrl}>
+        <ChatBotProvider knowledgeBaseUrl={endpointUrl}>
           <ChatConversationProvider>
             <TypingWrapper>
               <FloatingWindowProvider config={chatConfig} confirmBeforeClose>

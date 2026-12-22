@@ -151,6 +151,34 @@ describe("Basic Functionality", () => {
   });
 
   it.each([
+    { isFullscreen: false, isMinimized: false, expected: false },
+    { isFullscreen: true, isMinimized: false, expected: true },
+    { isFullscreen: true, isMinimized: true, expected: false },
+  ])(
+    "should minimize from the launcher and report fullscreen as $expected when isFullscreen is $isFullscreen and isMinimized is $isMinimized",
+    ({ isFullscreen, isMinimized, expected }) => {
+      const openWindow = vi.fn();
+      const onMinimize = vi.fn();
+      mockUseFloatingWindowContext.mockReturnValue({
+        isOpen: true,
+        isMinimized,
+        isFullscreen,
+        openWindow,
+        onMinimize,
+      });
+
+      render(<ChatBotView />);
+
+      expect(mockUseLauncherItem).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          isFullscreen: expected,
+          onClick: isMinimized ? openWindow : onMinimize,
+        })
+      );
+    }
+  );
+
+  it.each([
     { isOpen: false, isMinimized: false, isActive: false },
     { isOpen: true, isMinimized: false, isActive: true },
     { isOpen: true, isMinimized: true, isActive: false },

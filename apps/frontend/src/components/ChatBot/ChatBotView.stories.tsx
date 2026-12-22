@@ -1,6 +1,8 @@
 import { Meta, StoryObj } from "@storybook/react";
 
+import { LauncherProvider } from "@/components/Contexts/LauncherContext";
 import { FloatingWindowProvider } from "@/components/FloatingWindow";
+import Launcher from "@/components/Launcher";
 
 import ChatBotView from "./ChatBotView";
 import chatConfig from "./config/chatConfig";
@@ -8,7 +10,6 @@ import { ChatBotProvider } from "./context/ChatBotContext";
 import { ChatConversationProvider } from "./context/ChatConversationContext";
 
 type StoryArgs = {
-  label: string;
   endpointUrl: string;
 };
 
@@ -20,27 +21,19 @@ const meta: Meta<StoryArgs> = {
   },
   decorators: [
     (Story, context) => (
-      <ChatBotProvider
-        label={context.args.label || "Chat"}
-        knowledgeBaseUrl={context.args.endpointUrl}
-      >
-        <ChatConversationProvider>
-          <FloatingWindowProvider config={chatConfig} confirmBeforeClose>
-            <Story />
-          </FloatingWindowProvider>
-        </ChatConversationProvider>
-      </ChatBotProvider>
+      <LauncherProvider>
+        <ChatBotProvider knowledgeBaseUrl={context.args.endpointUrl}>
+          <ChatConversationProvider>
+            <FloatingWindowProvider config={chatConfig} confirmBeforeClose>
+              <Story />
+            </FloatingWindowProvider>
+          </ChatConversationProvider>
+        </ChatBotProvider>
+        <Launcher />
+      </LauncherProvider>
     ),
   ],
   argTypes: {
-    label: {
-      name: "Label",
-      control: "text",
-      description: "The label text displayed on the floating chat button.",
-      table: {
-        defaultValue: { summary: "Chat" },
-      },
-    },
     endpointUrl: {
       name: "Endpoint URL",
       control: "text",
@@ -59,7 +52,6 @@ export const Button: Story = {
   name: "ChatBot",
   parameters: meta.parameters,
   args: {
-    label: "Chat",
     endpointUrl: import.meta.env.VITE_CHATBOT_API_BASE_URL || "",
   },
 };

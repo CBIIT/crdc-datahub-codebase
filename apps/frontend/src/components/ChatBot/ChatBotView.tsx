@@ -30,7 +30,8 @@ const ChatBotIcon: FC<SVGProps<SVGSVGElement>> = (props) => (
  * The view component for the entire ChatBot.
  */
 const ChatBot = (): JSX.Element | null => {
-  const { isOpen, isMinimized, openWindow } = useFloatingWindowContext();
+  const { isOpen, isMinimized, isFullscreen, openWindow, onMinimize } = useFloatingWindowContext();
+  const isActive = isOpen && !isMinimized;
 
   useLauncherItem({
     id: "chatbot",
@@ -38,8 +39,9 @@ const ChatBot = (): JSX.Element | null => {
     icon: ChatBotIcon,
     gradient: "linear-gradient(177.87deg, #32ACC5 -9.82%, #0946A9 44.29%, #673DFF 97.88%)",
     order: 1,
-    isActive: isOpen && !isMinimized,
-    onClick: openWindow,
+    isActive,
+    isFullscreen: isActive && isFullscreen,
+    onClick: isActive ? onMinimize : openWindow,
   });
 
   if (!isOpen) {

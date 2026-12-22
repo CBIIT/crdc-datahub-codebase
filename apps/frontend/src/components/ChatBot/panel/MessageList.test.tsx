@@ -1,5 +1,6 @@
 import { axe } from "vitest-axe";
 
+import { ConversationPanel } from "@/components/Conversation";
 import * as FloatingWindowModule from "@/components/FloatingWindow";
 import { render } from "@/test-utils";
 
@@ -358,7 +359,11 @@ describe("Basic Functionality", () => {
       isFullscreen: true,
     });
 
-    render(<MessageList {...defaultProps} />);
+    render(
+      <ConversationPanel>
+        <MessageList {...defaultProps} />
+      </ConversationPanel>
+    );
 
     expect(scrollToSpy).toHaveBeenCalled();
   });

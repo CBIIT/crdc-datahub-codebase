@@ -126,7 +126,6 @@ describe("ChatConversationContext", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseChatBotContext.mockReturnValue({
-      label: "Chat",
       knowledgeBaseUrl: "https://api.example.com/chat",
     });
     mockGetStoredSessionId.mockReturnValue("test-session-id");

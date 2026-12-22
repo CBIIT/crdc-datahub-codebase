@@ -39,20 +39,6 @@ describe("ChatController", () => {
 
     const { default: Controller } = await import("./Controller");
 
-    const { getByTestId } = render(<Controller label="Help" />);
-
-    expect(getByTestId("chatbot-view")).toBeInTheDocument();
-  });
-
-  it("should use default props when not provided", async () => {
-    vi.doMock("@/env", () => ({
-      default: {
-        VITE_CHATBOT_API_BASE_URL: "https://example.com/api/chat",
-      },
-    }));
-
-    const { default: Controller } = await import("./Controller");
-
     const { getByTestId } = render(<Controller />);
 
     expect(getByTestId("chatbot-view")).toBeInTheDocument();
