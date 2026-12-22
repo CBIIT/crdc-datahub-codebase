@@ -23,16 +23,16 @@ type DrawerAction =
   | { type: "viewport_resized"; viewportWidth: number; viewportHeight: number };
 
 /**
- * Computes the default collapsed position for the floating window.
+ * Computes the default collapsed position and height for the floating window.
  */
 const computeCollapsedPosition = (
   config: FloatingWindowConfig,
   viewportWidth: number,
   viewportHeight: number
-): { x: number; y: number } => {
+): { x: number; y: number; heightPx: number } => {
   const FLOATING_BUTTON_POSITION_RATIO = 0.35;
 
-  const drawerHeight = config.height.collapsed;
+  const drawerHeight = Math.min(config.height.collapsed, viewportHeight);
   const drawerWidth = config.width.default;
   const floatingButtonCenterFromBottom = viewportHeight * FLOATING_BUTTON_POSITION_RATIO;
   const bottomOffset = Math.max(0, floatingButtonCenterFromBottom - drawerHeight / 2);
@@ -40,6 +40,7 @@ const computeCollapsedPosition = (
   return {
     x: viewportWidth - drawerWidth,
     y: viewportHeight - drawerHeight - bottomOffset,
+    heightPx: drawerHeight,
   };
 };
 
@@ -55,7 +56,7 @@ const createReducer =
           return state;
         }
 
-        const { x, y } = computeCollapsedPosition(
+        const { x, y, heightPx } = computeCollapsedPosition(
           config,
           action.viewportWidth,
           action.viewportHeight
@@ -64,7 +65,7 @@ const createReducer =
         return {
           isOpen: true,
           isExpanded: false,
-          heightPx: config.height.collapsed,
+          heightPx,
           widthPx: config.width.default,
           x,
           y,
@@ -110,7 +111,7 @@ const createReducer =
         }
 
         if (state.isExpanded) {
-          const { x, y } = computeCollapsedPosition(
+          const { x, y, heightPx } = computeCollapsedPosition(
             config,
             action.viewportWidth,
             action.viewportHeight
@@ -119,7 +120,7 @@ const createReducer =
           return {
             ...state,
             isExpanded: false,
-            heightPx: config.height.collapsed,
+            heightPx,
             widthPx: config.width.default,
             x,
             y,

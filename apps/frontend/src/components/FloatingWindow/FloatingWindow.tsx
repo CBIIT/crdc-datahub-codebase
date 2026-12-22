@@ -41,7 +41,7 @@ const StyledHeader = styled("div")({
   fontSize: "0 !important",
   color: "white",
   zIndex: 3,
-  '&[data-expanded="true"]': {
+  '&[data-expanded="true"], &[data-overlay="true"]': {
     position: "absolute",
     top: 0,
     right: 20,
@@ -74,7 +74,7 @@ const StyledHeaderActions = styled("div")({
   borderStyle: "solid !important",
   borderColor: "#FFFFFF !important",
   borderRadius: "8px 8px 0 0 !important",
-  '&[data-expanded="true"], &[data-fullscreen="true"]': {
+  '&[data-expanded="true"], &[data-fullscreen="true"], &[data-overlay="true"]': {
     borderWidth: "0px 0.75px 0.75px 0.75px !important",
     borderRadius: "0 0 8px 8px !important",
   },
@@ -184,6 +184,16 @@ export type Props = {
    */
   confirmCloseContent?: React.ReactNode;
   /**
+   * Class name for the window element.
+   */
+  className?: string;
+  /**
+   * When true, the header actions sit over the top of the body instead of above it.
+   *
+   * @default false
+   */
+  overlayHeader?: boolean;
+  /**
    * Child content rendered in the window body.
    */
   children: React.ReactNode;
@@ -192,7 +202,14 @@ export type Props = {
 /**
  * FloatingWindow provides a resizable, draggable window with expand, fullscreen and minimize capabilities.
  */
-const FloatingWindow = ({ id, labels, confirmCloseContent, children }: Props): JSX.Element => {
+const FloatingWindow = ({
+  id,
+  labels,
+  confirmCloseContent,
+  className,
+  overlayHeader = false,
+  children,
+}: Props): JSX.Element => {
   const {
     config,
     windowRef,
@@ -265,8 +282,9 @@ const FloatingWindow = ({ id, labels, confirmCloseContent, children }: Props): J
       "data-minimized": String(isMinimized),
       "data-expanded": String(isExpanded),
       "data-fullscreen": String(isFullscreen),
+      "data-overlay": String(overlayHeader),
     }),
-    [isMinimized, isExpanded, isFullscreen]
+    [isMinimized, isExpanded, isFullscreen, overlayHeader]
   );
 
   return (
@@ -286,7 +304,9 @@ const FloatingWindow = ({ id, labels, confirmCloseContent, children }: Props): J
         dragHandleClassName="rnd-drag-handle"
         cancel="button"
         bounds="parent"
-        resizeHandleStyles={disableInteraction ? undefined : { topLeft: { top: 25, left: 8 } }}
+        resizeHandleStyles={
+          disableInteraction ? undefined : { topLeft: { top: overlayHeader ? 4 : 25, left: 8 } }
+        }
         resizeHandleComponent={
           disableInteraction
             ? undefined
@@ -310,6 +330,7 @@ const FloatingWindow = ({ id, labels, confirmCloseContent, children }: Props): J
         <StyledWindow
           ref={windowRef}
           id={id}
+          className={className}
           {...dataAttrs}
           aria-hidden={isMinimized ? "true" : "false"}
         >
@@ -333,7 +354,7 @@ const FloatingWindow = ({ id, labels, confirmCloseContent, children }: Props): J
             </>
           )}
           <StyledHeader {...dataAttrs}>
-            <StyledHeaderActions {...dataAttrs}>
+            <StyledHeaderActions className="FloatingWindow-actions" {...dataAttrs}>
               <DrawerViewIconButton
                 size="small"
                 onClick={onToggleExpand}
