@@ -36,6 +36,9 @@ export const EnabledTooltip: Story = {
   args: {
     appId: "mock-app-id",
   },
+  parameters: {
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const tooltipTarget = canvas.getByTestId("view-submission-request-form-tooltip-mock-app-id");
@@ -57,6 +60,9 @@ export const DisabledTooltip: Story = {
   args: {
     appId: "mock-app-id",
     disabled: true,
+  },
+  parameters: {
+    layout: "centered",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

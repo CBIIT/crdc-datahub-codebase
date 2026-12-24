@@ -171,6 +171,7 @@ export const Hovered: Story = {
     permissions: ["access:request"],
   },
   parameters: {
+    layout: "centered",
     apolloClient: {
       mocks: [studiesMock, institutionsMock],
     },

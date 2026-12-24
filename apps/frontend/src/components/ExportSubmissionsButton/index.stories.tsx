@@ -223,6 +223,10 @@ export const Default: Story = {
  */
 export const DefaultTooltip: Story = {
   ...Default,
+  parameters: {
+    ...Default.parameters,
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByRole("button");
@@ -249,6 +253,10 @@ export const Disabled: Story = {
  */
 export const DisabledTooltip: Story = {
   ...Disabled,
+  parameters: {
+    ...Disabled.parameters,
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByRole("button");

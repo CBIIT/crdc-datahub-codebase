@@ -184,6 +184,9 @@ const meta: Meta<CustomStoryProps> = {
   component: ExportValidationButton,
   tags: ["autodocs"],
   decorators: [withSubmissionContext],
+  parameters: {
+    layout: "centered",
+  },
   args: {
     filtersRef: defaultFiltersRef,
   },

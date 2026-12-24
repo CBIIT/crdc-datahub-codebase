@@ -104,6 +104,9 @@ export const Hovered: Story = {
   args: {
     ...Default.args,
   },
+  parameters: {
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByTestId("export-application-excel-template-button");

@@ -82,7 +82,10 @@ export const DisabledButton: Story = {
   args: {
     disabled: true,
   },
-  parameters: meta.parameters,
+  parameters: {
+    ...meta.parameters,
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
