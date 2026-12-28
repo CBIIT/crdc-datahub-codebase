@@ -1,10 +1,12 @@
 import { MockedResponse } from "@apollo/client/testing";
 import { Box } from "@mui/material";
 import type { Meta, StoryObj } from "@storybook/react";
-import { fn, userEvent, within, screen, expect } from "@storybook/test";
+import { fn, userEvent, within, screen, expect, waitFor } from "@storybook/test";
 
 import { approvedStudyFactory } from "@/factories/approved-study/ApprovedStudyFactory";
 import { userFactory } from "@/factories/auth/UserFactory";
+import { dataCommonFactory } from "@/factories/data-common/DataCommonFactory";
+import { dataModelsCtxStateFactory } from "@/factories/data-common/DataModelsCtxStateFactory";
 
 import {
   GetMyUserResp,
@@ -13,6 +15,7 @@ import {
   CreateSubmissionInput,
 } from "../../graphql";
 import { Context as AuthContext, Status as AuthStatus } from "../Contexts/AuthContext";
+import { DataModelsContext } from "../Contexts/DataModelsContext";
 
 import CreateDataSubmissionDialog from "./CreateDataSubmissionDialog";
 
@@ -163,6 +166,43 @@ export const Dialog: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Create a Data Submission" }));
 
     await screen.findAllByRole("presentation");
+  },
+};
+
+export const DialogWithMetadataOnly: Story = {
+  ...Button,
+  decorators: [
+    (Story) => (
+      <DataModelsContext.Provider
+        value={dataModelsCtxStateFactory.build({
+          models: [
+            dataCommonFactory.build({
+              name: "TEST",
+              displayName: "Metadata Commons",
+              allowedDataTypes: ["Metadata Only"],
+            }),
+          ],
+        })}
+      >
+        <Story />
+      </DataModelsContext.Provider>
+    ),
+  ],
+  play: async (context) => {
+    await Dialog.play(context);
+    const commons = within(
+      await screen.findByTestId("create-data-submission-dialog-data-commons-input")
+    );
+    await userEvent.click(commons.getByRole("button"));
+    await userEvent.click(await commons.findByText("Metadata Commons"));
+    await waitFor(() =>
+      expect(commons.queryByRole("listbox", { hidden: true })).not.toBeInTheDocument()
+    );
+
+    const submissionType = screen.getByDisplayValue("New/Update");
+    const dataType = screen.getByDisplayValue("Metadata Only");
+    expect(screen.queryByDisplayValue("Metadata and Data Files")).not.toBeInTheDocument();
+    expect(dataType.getBoundingClientRect().left).toBe(submissionType.getBoundingClientRect().left);
   },
 };
 

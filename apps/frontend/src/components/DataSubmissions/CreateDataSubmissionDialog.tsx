@@ -156,9 +156,16 @@ const StyledCloseDialogButton = styled(IconButton)(() => ({
 const StyledFormStack = styled(Stack)<{ component: React.ElementType }>({
   width: "485px",
   marginTop: "24px",
+  "& .radio-label": {
+    flex: "0 0 135px",
+  },
 });
 
-const StyledRadioInput = styled(RadioInput)(() => ({
+const StyledRadioInput = styled(RadioInput)(({ theme }) => ({
+  display: "grid",
+  [theme.breakpoints.up("sm")]: {
+    gridTemplateColumns: "222px auto",
+  },
   marginLeft: "2px",
   marginTop: "5px",
   "& .MuiRadio-root": {
@@ -327,9 +334,6 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
       label: "Delete",
       value: "Delete",
       disabled: false,
-      optionSx: {
-        marginLeft: "74.5px",
-      },
       tooltipContent:
         "Select this option if you want to delete existing data from the destination data commons.",
     },
@@ -340,9 +344,6 @@ const CreateDataSubmissionDialog: FC<Props> = ({ onCreate }) => {
       label: "Metadata and Data Files",
       value: "Metadata and Data Files",
       disabled: intention === "Delete",
-      optionSx: {
-        marginLeft: "38.2px",
-      },
       tooltipContent:
         "Select this option to create a submission that includes both metadata and data files.",
     },
