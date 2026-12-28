@@ -14,12 +14,14 @@ import {
 /**
  * Zod schema for all fields in Section A of the Submission Request Form
  */
-const ASchema = questionnaireDataSchema.pick({
-  pi: true,
-  piAsPrimaryContact: true,
-  primaryContact: true,
-  additionalContacts: true,
-});
+const ASchema = z
+  .object({
+    pi: questionnaireDataSchema.shape.pi,
+    piAsPrimaryContact: questionnaireDataSchema.shape.piAsPrimaryContact,
+    primaryContact: questionnaireDataSchema.shape.primaryContact,
+    additionalContacts: questionnaireDataSchema.shape.additionalContacts,
+  })
+  .strict();
 
 /**
  * Zod schema for all fields in Section B of the Submission Request Form
