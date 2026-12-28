@@ -9,6 +9,13 @@ on:
     branches:
       - "dev"
       - "master"
+    paths:
+      - "apps/frontend/**"
+      - "!apps/frontend/conf/**"
+      - "!apps/frontend/Dockerfile"
+      - "!apps/frontend/*.cjs"
+      - "!apps/frontend/*.mjs"
+      - "!apps/frontend/*.md"
 
 defaults:
   run:
