@@ -123,6 +123,9 @@ export const BasicWithGroups: Story = {
 
 export const Hovered: Story = {
   ...Basic,
+  parameters: {
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const { getByTestId, findByTestId } = within(canvasElement);
 

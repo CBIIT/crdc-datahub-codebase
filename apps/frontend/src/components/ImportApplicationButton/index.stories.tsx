@@ -131,6 +131,9 @@ export const Hovered: Story = {
     ...Default.args,
     disabled: false,
   },
+  parameters: {
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByTestId("import-application-excel-tooltip-text");

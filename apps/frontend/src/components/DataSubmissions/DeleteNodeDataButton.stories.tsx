@@ -143,6 +143,9 @@ export const DisabledButton: Story = {
     ...MetadataNode.args,
     disabled: true,
   },
+  parameters: {
+    layout: "centered",
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByTestId("delete-node-data-button");

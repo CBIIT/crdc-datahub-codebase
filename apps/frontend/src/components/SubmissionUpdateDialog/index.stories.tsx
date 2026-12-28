@@ -187,6 +187,7 @@ export const Hovered: Story = {
     disabled: true,
   },
   parameters: {
+    layout: "centered",
     apolloClient: {
       mocks: [mockUpdateQuery, mockListCollaborators],
     },
