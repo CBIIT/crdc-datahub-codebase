@@ -20,8 +20,8 @@ on:
         required: true
         type: boolean
         default: true
-      trivy_scan:
-        description: "Run Trivy Scan"
+      grype_scan:
+        description: "Run Grype Scan"
         required: true
         type: boolean
         default: true
@@ -79,7 +79,7 @@ jobs:
           echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
 
   # ──────────────────────────────────────────────
-  # Job 2: Build + Trivy scan + Push each image in parallel
+  # Job 2: Build + Grype scan + Push each image in parallel
   # ──────────────────────────────────────────────
   build:
     name: Build, Scan and Push - ${{ matrix.name }}
@@ -176,32 +176,22 @@ jobs:
         run: |
           rm -rf ${{ matrix.context }}/src/bento/
 
-      - name: Run Trivy Scan
-        if: ${{ inputs.trivy_scan == true }}
-        run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
-          echo "========================================"
-          echo "Scanning: $IMAGE_NAME"
-          echo "========================================"
-          trivy image \
-            --exit-code 0 \
-            --severity CRITICAL,HIGH,MEDIUM \
-            --no-progress \
-            --format table \
-            "$IMAGE_NAME"
+      - name: Run Grype vulnerability scanner
+        id: grype-scan
+        if: ${{ inputs.grype_scan == true }}
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          severity-cutoff: medium
+          fail-build: false
+          output-format: json
 
-          trivy image \
-            --exit-code 0 \
-            --severity CRITICAL,HIGH,MEDIUM \
-            --no-progress \
-            --format json \
-            --output "trivy-${{ matrix.name }}.json" \
-            "$IMAGE_NAME"
-
-      - name: Create Trivy result summary
-        if: ${{ always() && inputs.trivy_scan == true }}
+      - name: Create Grype result summary
+        if: ${{ always() && inputs.grype_scan == true }}
+        env:
+          GRYPE_JSON: ${{ steps.grype-scan.outputs.json }}
         run: |
-          python3 - "trivy-${{ matrix.name }}.json" "${{ matrix.name }}" "$IMAGE_NAME" << 'PYEOF'
+          python3 - "$GRYPE_JSON" "${{ matrix.name }}" "$IMAGE_NAME" << 'PYEOF'
           import json
           import sys
 
@@ -219,23 +209,36 @@ jobs:
               with open(scan_file) as f:
                   data = json.load(f)
 
-              for result in data.get("Results") or []:
-                  for vulnerability in result.get("Vulnerabilities") or []:
-                      severity = str(vulnerability.get("Severity") or "UNKNOWN").upper()
-                      severity_key = severity.lower()
-                      cve = str(vulnerability.get("VulnerabilityID") or "").strip()
-                      if severity_key in cves_by_severity and cve:
-                          cves_by_severity[severity_key].add(cve)
+              for match in data["matches"]:
+                  vulnerability = match.get("vulnerability") or {}
+                  artifact = match.get("artifact") or {}
+                  severity = str(vulnerability.get("severity") or "UNKNOWN").upper()
+                  # Same severities the Grype scan reported
+                  if severity not in ("CRITICAL", "HIGH", "MEDIUM"):
+                      continue
 
-                      finding_values.add((
-                          str(vulnerability.get("PkgName") or "").strip(),
-                          cve,
-                          severity,
-                          str(vulnerability.get("InstalledVersion") or "").strip(),
-                      ))
+                  # Grype often reports GHSA IDs; use the related CVE ID when there is one
+                  cve = str(vulnerability.get("id") or "").strip()
+                  if not cve.startswith("CVE-"):
+                      for related in match.get("relatedVulnerabilities") or []:
+                          related_id = str(related.get("id") or "")
+                          if related_id.startswith("CVE-"):
+                              cve = related_id
+                              break
+
+                  if cve:
+                      cves_by_severity[severity.lower()].add(cve)
+
+                  finding_values.add((
+                      str(artifact.get("name") or "").strip(),
+                      cve,
+                      severity,
+                      str(artifact.get("version") or "").strip(),
+                      ", ".join((vulnerability.get("fix") or {}).get("versions") or []),
+                  ))
           except Exception as error:
               scan_error = str(error)
-              print(f"Could not read/parse {scan_file}: {error}")
+              print(f"Could not read/parse Grype output '{scan_file}': {error}")
 
           counts = {
               severity: len(cves)
@@ -247,33 +250,49 @@ jobs:
                   "cve": cve,
                   "severity": severity,
                   "installed": installed,
+                  "fixed": fixed,
               }
-              for library, cve, severity, installed in sorted(finding_values)
+              for library, cve, severity, installed, fixed in sorted(finding_values)
           ]
 
+          # Table in the job log (the action's JSON mode does not print one)
+          print(f"Grype Scan Results: {service} ({image})")
+          if scan_error:
+              print("No report available.")
+          elif not findings:
+              print("No CRITICAL, HIGH or MEDIUM vulnerabilities found.")
+          else:
+              columns = ["library", "cve", "severity", "installed", "fixed"]
+              headers = ["Library", "Vulnerability", "Severity", "Installed Version", "Fixed Version"]
+              widths = [max(len(h), *(len(row[c]) for row in findings)) for h, c in zip(headers, columns)]
+              print(" | ".join(h.ljust(w) for h, w in zip(headers, widths)))
+              print("-+-".join("-" * w for w in widths))
+              for row in findings:
+                  print(" | ".join(row[c].ljust(w) for c, w in zip(columns, widths)))
+
           result = {
-              "scanner": "Trivy",
+              "scanner": "Grype",
               "count_basis": "unique_cves",
               "service": service,
               "image": image,
               **counts,
               "findings": findings,
               "has_critical_or_high": counts["critical"] > 0 or counts["high"] > 0,
+              "report_available": not scan_error,
               "scan_error": scan_error,
           }
 
-          result_file = f"trivy-result-{service}.json"
+          result_file = f"grype-result-{service}.json"
           with open(result_file, "w") as f:
               json.dump(result, f, indent=2)
-          print(json.dumps(result, indent=2))
           PYEOF
 
-      - name: Upload per-image Trivy result summary
-        if: ${{ always() && inputs.trivy_scan == true }}
+      - name: Upload per-image Grype result summary
+        if: ${{ always() && inputs.grype_scan == true }}
         uses: actions/upload-artifact@v4
         with:
-          name: trivy-result-${{ matrix.name }}
-          path: trivy-result-${{ matrix.name }}.json
+          name: grype-result-${{ matrix.name }}
+          path: grype-result-${{ matrix.name }}.json
           retention-days: 2
 
       - name: Configure AWS credentials (OIDC)
@@ -637,20 +656,20 @@ jobs:
           #retention-days: 2
 
   # ──────────────────────────────────────────────
-  # Job 4: Trivy and Twistlock summaries - fail on critical/high from either scan
+  # Job 4: Grype and Twistlock summaries - fail on critical/high from either scan
   # ──────────────────────────────────────────────
   twistlock_summary:
-    name: Trivy and Twistlock Scan Summary
+    name: Grype and Twistlock Scan Summary
     runs-on: ubuntu-latest
     needs: [build, twistlock_scan]
     if: always() && (needs.build.result != 'skipped' || needs.twistlock_scan.result != 'skipped')
     steps:
-      - name: Download Trivy per-image result summaries
-        if: ${{ inputs.trivy_scan == true }}
+      - name: Download Grype per-image result summaries
+        if: ${{ inputs.grype_scan == true }}
         uses: actions/download-artifact@v4
         with:
-          pattern: trivy-result-*
-          path: trivy-results
+          pattern: grype-result-*
+          path: grype-results
           merge-multiple: true
 
       - name: Download Twistlock per-image result summaries
@@ -661,7 +680,7 @@ jobs:
           path: twistlock-results
           merge-multiple: true
 
-      - name: Build Trivy and Twistlock summaries and evaluate pass/fail
+      - name: Build Grype and Twistlock summaries and evaluate pass/fail
         run: |
           python3 - << 'PYEOF'
           import glob
@@ -698,7 +717,7 @@ jobs:
                   lines.append(f"No {scanner} scan results were produced.\n")
                   return False, False
 
-              if scanner == "Trivy":
+              if scanner == "Grype":
                   lines.append("Severity totals count unique CVE IDs; all affected packages remain listed below.\n")
 
               lines.append("| Service | Critical | High | Medium | Low | Library | CVEs (Severity) | Installed Version | Status |")
@@ -743,19 +762,19 @@ jobs:
                   lines.append(f"\u2705 **{scanner} found no CRITICAL or HIGH vulnerabilities.**\n")
               return scanner_vulnerability_failed, scanner_report_missing
 
-          trivy_rows = load_results("trivy-results/*.json")
+          grype_rows = load_results("grype-results/*.json")
           twistlock_rows = load_results("twistlock-results/*.json")
 
           lines = []
-          trivy_vulnerabilities, trivy_missing = add_scan_section(lines, "Trivy", trivy_rows)
+          grype_vulnerabilities, grype_missing = add_scan_section(lines, "Grype", grype_rows)
           twistlock_vulnerabilities, twistlock_missing = add_scan_section(lines, "Twistlock", twistlock_rows)
-          any_fail = trivy_vulnerabilities or twistlock_vulnerabilities or trivy_missing or twistlock_missing
+          any_fail = grype_vulnerabilities or twistlock_vulnerabilities or grype_missing or twistlock_missing
 
           lines.append("## Combined Security Scan Result\n")
           if any_fail:
-              lines.append("\u274C **A vulnerability report is missing, or Trivy/Twistlock found CRITICAL or HIGH vulnerabilities.**")
+              lines.append("\u274C **A vulnerability report is missing, or Grype/Twistlock found CRITICAL or HIGH vulnerabilities.**")
           else:
-              lines.append("\u2705 **No CRITICAL or HIGH vulnerabilities were found by Trivy or Twistlock.**")
+              lines.append("\u2705 **No CRITICAL or HIGH vulnerabilities were found by Grype or Twistlock.**")
 
           summary_md = "\n".join(lines)
           print(summary_md)
@@ -770,7 +789,7 @@ jobs:
       - name: Fail if vulnerability report is missing or critical/high vulnerabilities are found
         if: env.ANY_CRITICAL_OR_HIGH == 'true'
         run: |
-          echo "Failing build: a vulnerability report is missing, or Trivy/Twistlock found CRITICAL or HIGH vulnerabilities."
+          echo "Failing build: a vulnerability report is missing, or Grype/Twistlock found CRITICAL or HIGH vulnerabilities."
           exit 1
 
   # ──────────────────────────────────────────────
