@@ -106,7 +106,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           bash .github/scripts/dispatch-and-wait.sh "$CODEBASE_REPO" build-all.yml "$BRANCH" \
-            trivy_scan=false \
+            grype_scan=false \
             twistlock_scan=false
 
       # build-all pushes a git tag "<branch>.<n>" and uses it as the image tag,
