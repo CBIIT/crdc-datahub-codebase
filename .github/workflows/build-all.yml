@@ -365,7 +365,6 @@ jobs:
             ecr_repo: crdc-hub-file-integrity
     outputs:
       backend_scan_result: ${{ steps.set_scan_output.outputs.scan_result }}
-      B
     steps:
       - name: Set image name
         run: |
