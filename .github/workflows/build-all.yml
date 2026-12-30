@@ -326,8 +326,9 @@ jobs:
   twistlock_scan:
     name: Twistlock Scan - ${{ matrix.name }}
     runs-on:
-      group: cbiit-global-runners
-      labels: [nonprod-org-runner]
+      #group: cbiit-global-runners
+      #labels: [nonprod-org-runner]
+      labels: [prod-org-runner]
     needs: [prepare, build]
     if: needs.build.result == 'success' && inputs.twistlock_scan == true
     environment: ${{ inputs.environment }}
