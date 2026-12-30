@@ -326,7 +326,7 @@ jobs:
   twistlock_scan:
     name: Twistlock Scan - ${{ matrix.name }}
     runs-on:
-      #group: cbiit-global-runners
+      group: cbiit-global-runners
       #labels: [nonprod-org-runner]
       labels: [prod-org-runner]
     needs: [prepare, build]
@@ -365,6 +365,7 @@ jobs:
             ecr_repo: crdc-hub-file-integrity
     outputs:
       backend_scan_result: ${{ steps.set_scan_output.outputs.scan_result }}
+      B
     steps:
       - name: Set image name
         run: |
@@ -410,6 +411,9 @@ jobs:
 
       - name: Pull Image from ECR
         run: |
+          echo "Runner: $RUNNER_NAME"
+          id
+          ls -l /var/run/docker.sock
           echo "Pulling: $IMAGE_NAME"
           docker pull $IMAGE_NAME
 
