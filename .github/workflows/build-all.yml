@@ -371,6 +371,8 @@ jobs:
           uname -a
           cat /etc/os-release
           systemctl status docker  
+          sudo usermod -aG docker ssm-user
+          systemctl restart docker
           echo "IMAGE_NAME=${{ secrets.AWS_ECR_ACCOUNT_ID }}.dkr.ecr.${{ secrets.AWS_REGION }}.amazonaws.com/${{ matrix.ecr_repo }}:${{ env.IMAGE_TAG }}" >> $GITHUB_ENV
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v6
